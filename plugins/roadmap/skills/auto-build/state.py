@@ -194,7 +194,12 @@ def check(before, after, me):
         prev = old.get(i)
         if prev == st:
             continue
-        for plan in {st.get("plan_file"), (prev or {}).get("plan_file")}:
+        # A new step has no earlier plan: check only its own. Checking a missing
+        # one too would ask for plan None and refuse every added step.
+        plans = {st.get("plan_file")}
+        if prev is not None:
+            plans.add(prev.get("plan_file"))
+        for plan in plans:
             if plan not in allowed:
                 errors.append(f"step {i}: {plan} is not held by this session")
     others = [c for c in before["claims"] if c.get("session") != me["session"]]

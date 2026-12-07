@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1 (2026-12-07)
+
+- `state.py`: an `edit` that adds a step is no longer refused with "None is not held by
+  this session". The check asked for the plan of the step's earlier version too, which a
+  new step doesn't have, so a sync could never save the steps of a newly claimed todo.
+  A new step is still refused when its plan is not held or it has no `plan_file`.
+
 ## 1.1.0 (2026-11-30)
 
 - The status line segment is gone: `session_label.py` only sets session titles, has no
