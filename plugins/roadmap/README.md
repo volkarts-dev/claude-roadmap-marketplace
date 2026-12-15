@@ -12,30 +12,32 @@ can build the same repository at once, each on the todos it claims.
 
 | Command | What it does |
 |---|---|
-| `/roadmap:create-spec [roadmap] [todo number \| description]` | Interviews you about the next open todo (`[ ]`), the todo with that number, or a new todo it adds from your description, writes its spec under `plans/work/` beside the roadmap, links it and marks the todo `[s]`. |
-| `/roadmap:create-plan [roadmap] [todo number]` | Breaks the next unplanned spec of an `[s]` todo, or of the todo with that number, into tasks and checkpoints, writes the plan under `plans/work/`, links it and marks the todo `[p]` once every spec has a plan. |
-| `/roadmap:auto-build [roadmap] [todos…]` | Builds the planned todos: claims a todo (committing its spec and plan files and the roadmap on the base branch first), builds it on its own branch in a worktree under `.claude/worktrees/`, delegates each task to `roadmap:task-builder`, commits each result there, reviews the work at every checkpoint and fixes the clear-cut findings itself, approves checkpoints that are only automated checks, stops at the others and at findings that need your judgement, and when every step of a plan is done marks the todo `[r]`, has the plan's work code-reviewed, merges it into the base branch and moves the plan and its finished spec to `docs/done/`; then it goes on with the todo's next plan, and a todo with nothing left to build moves to the done roadmap. |
-| `/roadmap:fix-roadmap [roadmap]` | Brings the roadmap into the layout below, in one commit: moves `[x]` todos to the done roadmap and their specs and plans to `docs/done/`, moves the files the roadmap links in the old `plans/done/` there too, numbers the todos in order and renames their files in `plans/work/` to match. Offers to restructure a roadmap that has no `TODOs` section, and commits that on its own first. |
+| `/roadmap:create-spec [roadmap] [todo number \| description]` | Interviews you about the next open todo (`[ ]`), the todo with that number, or a new todo it adds from your description, writes its spec in the plans directory, links it and marks the todo `[s]`. |
+| `/roadmap:create-plan [roadmap] [todo number]` | Breaks the next unplanned spec of an `[s]` todo, or of the todo with that number, into tasks and checkpoints, writes the plan beside its spec, links it and marks the todo `[p]` once every spec has a plan. |
+| `/roadmap:auto-build [roadmap] [todos…]` | Builds the planned todos: claims a todo (committing its spec and plan files and the roadmap on the base branch first), builds it on its own branch in a worktree under `.claude/worktrees/`, delegates each task to `roadmap:task-builder`, commits each result there, reviews the work at every checkpoint and fixes the clear-cut findings itself, approves checkpoints that are only automated checks, stops at the others and at findings that need your judgement, and when every step of a plan is done marks the todo `[r]`, has the plan's work code-reviewed, merges it into the base branch and marks the plan's link `plan ✓`; then it goes on with the todo's next plan, and a todo with nothing left to build moves to the done roadmap. |
+| `/roadmap:fix-roadmap [roadmap]` | Brings the roadmap into the layout below, in one commit: moves `[x]` todos to the done roadmap, moves every spec and plan the roadmap links into the plans directory (also out of roadmap 2.0's `plans/work/` and `docs/done/`) and fixes the links to them, numbers the todos in order and renames their files to match. Offers to restructure a roadmap that has no `TODOs` section, and commits that on its own first. |
 
 A todo number may carry letters, as in `F58` or `f58`: the number counts. A path argument may
 start with `@`.
 
 ## The roadmap
 
-Without a path, the roadmap is the one your project's `CLAUDE.md` names, else the first of
-`ROADMAP.md`, `docs/ROADMAP.md`, `roadmap.md` and `docs/roadmap.md` that exists. The todos are
-the numbered items of its `TODOs` section, one flat list; its `Ideas` section, and everything
-else outside the TODOs section, is yours: no command reads or changes it.
+Without a path, the roadmap is the one your project's `CLAUDE.md` names, else
+`docs/roadmap.md`. The todos are the numbered items of its `TODOs` section, one flat list; its
+`Ideas` section, and everything else outside the TODOs section, is yours: no command reads it,
+and only `/roadmap:fix-roadmap` changes links there, to the files it moves.
 
 ```markdown
 # Roadmap
 
 ## TODOs
 
-57. [p] Export as CSV [spec](plans/work/57-csv-export.md) [plan](plans/work/57-csv-export-plan.md)
-58. [s] Import from CSV [spec](plans/work/58-csv-import.md)
-    Needs 57. Large files: see [the notes](docs/notes/import.md).
+57. [p] Export as CSV [spec](plans/57-csv-export.md) [plan](plans/57-csv-export-plan.md)
+58. [s] Import from CSV [spec](plans/58-csv-import.md)
+    Needs 57. Large files: see [the notes](notes/import.md).
 59. [ ] Undo for bulk edits
+60. [p] Sharing [spec](plans/60.1-links.md) [plan ✓](plans/60.1-links-plan.md)
+    [spec](plans/60.2-teams.md) [plan](plans/60.2-teams-plan.md)
 
 ## Ideas
 
@@ -47,17 +49,23 @@ else outside the TODOs section, is yours: no command reads or changes it.
   `[r]` in review (a plan's steps are done, its final code review is running or waiting for
   you), `[x]` done.
 - A link whose text is `spec` is a spec, one whose text is `plan` is a plan, and plans the
-  spec before it. Other links are neither.
-- Specs and plans being worked on are in `plans/work/` beside the roadmap, named after the
-  todo's number: `57-csv-export.md`, its plan `57-csv-export-plan.md`, and parts such as
-  `59.1-shared-config.md` when a todo has several specs. When a plan lands, it moves to
-  `docs/done/` at the repository root, with its spec once all the spec's plans are there,
-  and a todo with nothing left to build moves from the TODOs section to the end of the done
-  roadmap, `docs/done/<roadmap file name>` (`docs/done/ROADMAP.md`, `docs/done/roadmap.md`),
-  marked `[x]`.
+  spec before it; `plan ✓` is a plan that has landed. Other links are neither.
+- Specs and plans are in the plans directory, named after the todo's number:
+  `57-csv-export.md`, its plan `57-csv-export-plan.md`, and parts such as `60.1-links.md`
+  when a todo has several specs. They stay there: when a plan lands, its link becomes
+  `plan ✓`, and a todo with nothing left to build moves from the TODOs section to the end of
+  the done roadmap, `old_roadmap.md` in the plans directory, marked `[x]`.
+- The plans directory is `docs/plans/`, unless the specs and plans the TODOs section links
+  are elsewhere: then it is the directory at or above them that has an `old_roadmap.md`, else
+  the one most of them are in. Without such links it is the directory of the repository's
+  only `old_roadmap.md`, else `docs/plans/`.
 - `/roadmap:fix-roadmap` numbers the todos: the first gets one more than the highest number in
   the done roadmap (1 without one), each next one one more than the one above it, and their
-  files in `plans/work/` are renamed to match. Done todos keep their labels as written (`F57`
+  files in the plans directory are renamed to match. It moves the specs and plans the roadmap
+  and the done roadmap link from anywhere else into the plans directory, and fixes the links
+  to them: run it once after updating from roadmap 2.0, whose files are in `plans/work/` and
+  `docs/done/` and whose done roadmap, `docs/done/<roadmap file name>`, becomes
+  `old_roadmap.md`. Done todos keep their labels as written (`F57`
   too), their headings and their file names. A todo without a number, or with one another todo
   has too, is not built until `/roadmap:fix-roadmap` has numbered it. A roadmap whose todos are
   in category sections (`## A. …`, `## B. …`) becomes one flat list: the done todos go to the
@@ -88,9 +96,9 @@ the todo builds on what landed meanwhile. When both sides changed, a task-builde
 conflicts and checks that the merged code still builds and passes its tests. When every step
 of a plan is done, the todo is marked `[r]` and the plan's work reviewed (see "How the work is
 reviewed"); then the branch is merged into the base with a merge commit that lists the plan's
-steps, the plan and its finished spec move to `docs/done/`, and the todo gets `[s]` or `[p]`
-back, or, with nothing left to build, moves to the done roadmap as `[x]`. The build goes on
-with the todo's next plan in the same worktree; after the last one, the worktree and the
+steps, the plan's link becomes `plan ✓`, and the todo gets `[s]` or `[p]` back, or, with
+nothing left to build, moves to the done roadmap as `[x]`. The build goes on with the todo's
+next plan in the same worktree; after the last one, the worktree and the
 branch are removed, the build directories in it with it. The build commits each change it
 makes to the roadmap on the base: the whole file, your uncommitted lines in it included.
 
@@ -148,7 +156,8 @@ build says so and lands each plan without it. A skill of your own named `code-re
   todo's branch and worktree, keeps its build state in the worktree's `.build/state.json`
   (locked read-modify-write, one owner per todo), commits, merges the base into a todo and
   lands it; and `roadmap.py`, which lists the roadmap's todos and marks, finishes and numbers
-  them, moving and renaming their files, each change in one commit.
+  them, renaming their files and moving those it finds outside the plans directory, each
+  change in one commit.
 - `skills/create-spec/`, `skills/create-plan/`: writing the specs and plans.
 - `skills/fix-roadmap/`: bringing the roadmap into its layout.
 - `agents/task-builder.md`: the subagent that implements one task, verifies one

@@ -30,7 +30,8 @@ such as for a roadmap without a TODOs section, show what it said, tell the user 
 Take the named todo, the one whose `number`, letters left out, is the number named; without a
 number, the first todo whose `mark` is `s` (`[s]`, specified), skipping `[r]` todos, whose
 plan's final review is running, also when they have specs without a plan. A spec is planned
-when a plan link follows it before the next spec link: pick the todo's first spec that is not.
+when a plan link (`plan`, or `plan ✓` for a finished plan) follows it before the next spec
+link: pick the todo's first spec that is not.
 If the named todo has none, or there is no such todo, say so and stop. Read the spec, and find
 the relevant code sections. Write no code while you plan.
 
@@ -84,10 +85,10 @@ split. Iterate until they approve.
 The plan starts with a link to its spec, an overview, and the design decisions the spec left to
 it; then the tasks and checkpoints in build order, then the risks and how the plan meets them.
 
-Once approved, write the plan to file beside its spec under `plans/work/`, named after the spec
-with `-plan`: `58-csv-export-plan.md` for the spec `58-csv-export.md`. In the same turn, add the
-link `[plan](<path relative to the roadmap's directory>)` to the todo right after the link to
-its spec, and change nothing else there but the mark. Mark the todo `[p]` in the roadmap, in
+Once approved, write the plan to file beside its spec, named after the spec with `-plan`:
+`58-csv-export-plan.md` for the spec `58-csv-export.md`. In the same turn, add the link
+`[plan](<path relative to the roadmap's directory>)` to the todo right after the link to its
+spec, and change nothing else there but the mark. Mark the todo `[p]` in the roadmap, in
 backticks if its mark has them, only when every spec linked to it has a plan; otherwise it stays
 `[s]`. A `[r]` todo keeps its mark: /roadmap:auto-build gives it back when it finishes the plan
 it is landing. The roadmap update is part of writing the file. It is never a separate step

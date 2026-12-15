@@ -2,65 +2,78 @@
 """The roadmap of /roadmap:auto-build: read and change the todos of its TODOs section.
 
 The roadmap is a path from the repository root: --roadmap R (a leading @, as a typed file
-mention has, is dropped), else the first of ROADMAP.md, docs/ROADMAP.md, roadmap.md and
-docs/roadmap.md in the main checkout. It is read and changed in the main checkout only, from
-any directory of the repository, worktrees included. Its section headed `TODOs` (any level,
-any case; it ends at the next heading of the same or a higher level) holds the todos:
-top-level items `<n>. [<mark>] <title and links>` with the indented lines below them, the
-mark plain or in backticks. Marks: [ ] open, [s] specified, [p] planned, [r] in review, [x]
-done. A todo written otherwise (`- [ ] …`, `* …`, `+ …`, `[ ] …`, `<n>. …` without a box, a
-1.x label such as `F57. [ ] …`) is unnumbered: it has no label until `fix` numbers it; nor
-has a todo whose number another todo has too. Nothing outside that section is read or
-changed. Links are relative to the roadmap's directory: one whose text is `spec` is a spec,
-one whose text is `plan` a plan (any case); no other link is either. A spec is planned when a
-plan link follows it before the next spec link.
+mention has, is dropped), else docs/roadmap.md in the main checkout. It is read and changed in
+the main checkout only, from any directory of the repository, worktrees included. Its section
+headed `TODOs` (any level, any case; it ends at the next heading of the same or a higher
+level) holds the todos: top-level items `<n>. [<mark>] <title and links>` with the indented
+lines below them, the mark plain or in backticks. Marks: [ ] open, [s] specified, [p] planned,
+[r] in review, [x] done. A todo written otherwise (`- [ ] …`, `* …`, `+ …`, `[ ] …`, `<n>. …`
+without a box, a 1.x label such as `F57. [ ] …`) is unnumbered: it has no label until `fix`
+numbers it; nor has a todo whose number another todo has too. Nothing outside that section is
+read, and nothing there is changed but links to files `fix` moves. Links are relative to the
+roadmap's directory: one whose text is `spec` is a spec, one whose text is `plan` a plan, one
+whose text is `plan ✓` a finished plan (any case); no other link is either. A spec is planned
+when a plan link follows it before the next spec link.
 
-Specs and plans are written in plans/work/ beside the roadmap; plans/done/ beside it is the
-old archive. Finished ones go to docs/done/ at the repository root (a name taken there gets
-the prefix `<label>-`). One in a subdirectory of plans/work/ or plans/done/ (a split plan)
-takes that whole top subdirectory along when every spec and plan the TODOs section links in
-it moves now or is in plans/done/; else it goes alone, to the same path under that
-directory's place in docs/done/, and the rest follows later into the same place. Done todos
-go to the done roadmap docs/done/<the roadmap's file name>, marked [x], links relative to
-docs/done/: at its end, or, for a todo under a sub-heading of the TODOs section, after the
-last line under `## <that heading>` there (the heading added at the end when missing).
+Specs and plans live in the plans directory and stay there when they are done. It is taken
+from the specs and plans the TODOs section links, leaving out those in the layout of roadmap
+2.0 (plans/work/ and plans/done/ beside the roadmap, docs/done/): the nearest directory at or
+above a linked file's own that has an old_roadmap.md, the first such link deciding; else the
+directory most of them are in, the first on a tie. Without such links it is the directory of
+the repository's only old_roadmap.md, else docs/plans. Done todos go to the done roadmap
+<plans directory>/old_roadmap.md, marked [x], links relative to its directory: at its end,
+or, for a todo under a sub-heading of the TODOs section, after the last line under
+`## <that heading>` there (the heading added at the end when missing). A plan of roadmap 2.0 in
+docs/done/ or in plans/done/ beside the roadmap is finished until `fix` moves it.
 
-  roadmap.py path [--roadmap R]            the roadmap's path from the repository root and,
-                                           on a second line, the done roadmap's (read-only;
-                                           works without a TODOs section)
+  roadmap.py path [--roadmap R]            the roadmap's path from the repository root, the
+                                           plans directory's (`.` for the root) and the done
+                                           roadmap's, one per line (read-only; works without
+                                           a TODOs section)
   roadmap.py todos [--roadmap R]           the todos as a JSON list: label (null without a
                                            usable one), number (as written, null without),
-                                           mark, line, title, specs, plans, problem (null,
+                                           mark, line, title, specs, plans, done_plans (the
+                                           finished ones of plans), problem (null,
                                            unnumbered, duplicate)
   roadmap.py mark TODO r|back [--roadmap R] [--base B]
                                            set [r]; back: [p] when every spec is planned and
                                            a plan is linked, else [s]
   roadmap.py finish TODO [--roadmap R] [--base B] [-- PLAN...]
-                                           move PLAN... (plans the todo links) and the specs
-                                           all of whose plans are done to docs/done/, fix the
-                                           links to them; a finished todo (every spec planned,
-                                           every plan named or archived) goes to the done
+                                           PLAN... (plans the todo links) are finished: their
+                                           links become `plan ✓`; a finished todo (every spec
+                                           planned, every plan finished) goes to the done
                                            roadmap, another gets its mark as by `mark back`
   roadmap.py fix [--roadmap R] [--dry-run]
-                                           [x] todos to the done roadmap with their files,
-                                           their labels as written (`57.`, `F57.`; one without
-                                           gets a number); files in plans/done/ that the TODOs
-                                           section or the done roadmap links to docs/done/;
-                                           numbering from the done roadmap's highest + 1
-                                           (letters don't count); the label prefix of spec
-                                           and plan files in plans/work/ renamed to their
-                                           todo's number; sub-headings of the TODOs section
-                                           removed
+                                           [x] todos to the done roadmap, their labels as
+                                           written (`57.`, `F57.`; one without gets a number);
+                                           roadmap 2.0's done roadmap, docs/done/<the
+                                           roadmap's file name>, into the done roadmap; the
+                                           specs and plans the TODOs section or the done
+                                           roadmap links outside the plans directory, or in
+                                           the layout of roadmap 2.0, into it, and the links
+                                           of plans that were in roadmap 2.0's archives made
+                                           `plan ✓`; numbering from the done roadmap's highest
+                                           + 1 (letters don't count); the label prefix of the
+                                           open todos' spec and plan files in the plans
+                                           directory renamed to their todo's number;
+                                           sub-headings of the TODOs section removed
+
+A file `fix` moves goes to the plans directory: to its path below the directory of roadmap
+2.0's layout it is in, else to its name (a name in use there gets the prefix `<label>-`); an
+open todo's file directly in such a directory takes its todo's number as its label prefix. One
+in a subdirectory of that layout (a split plan) takes that whole top subdirectory along when
+every spec and plan the TODOs section links in it moves now. Files a build lists in its plans,
+and every file of their todo, stay where they are (`not moved`, `not renamed`).
 
 --roadmap R may also come before the command (`roadmap.py --roadmap R todos`), and in finish
 also after `--`. TODO is a todo's label or the path from the repository root of a spec or
 plan it links. mark, finish and fix take the lock `state.py land` takes, refuse while a
 merge, rebase, cherry-pick or revert is in progress in the main checkout, and commit exactly
-the files they changed: the roadmap as a whole file, the old and new paths of moved files,
-the files whose links they fixed. They name no file whose links they fixed; a file other than
-these with uncommitted changes keeps its links (`not relinked`). --base B refuses unless the
-main checkout has the branch B checked out. A file to move that is missing on disk keeps
-only its links changed (`relinked … (no such file)`).
+the files they changed: the roadmap as a whole file, the done roadmap, the old and new paths
+of moved files, the files whose links they fixed. They name no file whose links they fixed; a
+file other than these with uncommitted changes keeps its links (`not relinked`). --base B
+refuses unless the main checkout has the branch B checked out. A file to move that is missing
+on disk keeps only its links changed (`relinked … (no such file)`).
 
 Exit status: 0 done, 1 error or usage error (nothing changed).
 """
@@ -100,6 +113,10 @@ LINK = re.compile(r"(!?)\[((?:[^\[\]\n]|\[[^\[\]\n]*\])*)\]\([ \t]*"
                   r"(?:[ \t]+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*\)")
 URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|//")
 LABEL_PREFIX = re.compile(r"[A-Za-z]*\d+(?=[._-])")  # F59 of F59.5-x.md, 59 of 59-plan.md
+DONE_NAME = "old_roadmap.md"  # the done roadmap's file name, in the plans directory
+DEFAULT_PLANS = "docs/plans"  # the plans directory when nothing names another
+TICKED = "plan ✓"  # the text of a finished plan's link
+TICKED_TEXT = re.compile(r"plan ?[✓✔]")  # a finished plan's link text, spaces made one, lower case
 
 
 # --- files and links ------------------------------------------------------------------
@@ -205,6 +222,22 @@ def relink(text, old_base, new_base, where):
     return LINK.sub(sub, text)
 
 
+def tick(text, base, paths):
+    """text with the text of every `plan` link to one of paths (a link from the directory base)
+    made `plan ✓`."""
+    if not paths:
+        return text
+
+    def sub(m):
+        path = parse_target(m.group(3))[0]
+        if (m.group(1) or " ".join(m.group(2).split()).lower() != "plan"
+                or resolve(path, base) not in paths):
+            return m.group(0)
+        a, b = m.start(2) - m.start(0), m.end(2) - m.start(0)
+        return m.group(0)[:a] + TICKED + m.group(0)[b:]
+    return LINK.sub(sub, text)
+
+
 def title_of(text):
     """A todo's text without its links, and without the separators and brackets they leave."""
     t = LINK.sub("", text)
@@ -277,6 +310,8 @@ class Todo:
         self.rest = rest  # where the title and links start in body
         self.title = title_of(body[rest:])
         self.links = []  # [(spec or plan, repository path)] in order
+        self.ticked = set()  # the plans whose link says `plan ✓`
+        self.finished = set()  # the finished plans: ticked, or in an archive of roadmap 2.0
         self.problem = None if digits is not None else "unnumbered"
 
     @property
@@ -298,7 +333,9 @@ class Todo:
     def json(self):
         return {"label": self.label, "number": self.number, "mark": self.mark,
                 "line": self.start + 1, "title": self.title, "specs": self.paths("spec"),
-                "plans": self.paths("plan"), "problem": self.problem}
+                "plans": self.paths("plan"),
+                "done_plans": [p for p in self.paths("plan") if p in self.finished],
+                "problem": self.problem}
 
 
 def parse_item(body):
@@ -319,19 +356,23 @@ def parse_item(body):
 
 
 class Roadmap:
-    def __init__(self, root, path):
+    """The roadmap path (default docs/roadmap.md) of the main checkout root: its todos, its
+    plans directory and its done roadmap. It fails without a TODOs section, or with several;
+    with strict=False it has no todos then."""
+
+    def __init__(self, root, path, strict=True):
         self.root = root
         given = state.roadmap_path(root, path)
         if given is None:
-            fail(f"no roadmap in {root}: none of {', '.join(state.ROADMAPS)} is there;"
-                 " name it with --roadmap")
+            fail(f"no roadmap {state.ROADMAP} in {root}: name it with --roadmap")
         self.path = repo_path(given, "the roadmap")
         self.dir = posixpath.dirname(self.path)
-        self.plans = posixpath.join(self.dir, "plans")
-        self.work = posixpath.join(self.plans, "work")
-        self.old_done = posixpath.join(self.plans, "done")  # the archive of roadmap 2.0
-        self.done = state.DONE_DIR
-        self.done_roadmap = posixpath.join(self.done, posixpath.basename(self.path))
+        # the layout of roadmap 2.0: specs and plans in plans/work/ beside the roadmap, the
+        # finished ones in docs/done/, and before 2.0 in plans/done/ beside the roadmap
+        self.old_work = posixpath.join(self.dir, "plans", "work")
+        self.old_archives = (posixpath.join(self.dir, "plans", "done"), state.OLD_DONE_DIR)
+        self.old_dirs = (self.old_work, *self.old_archives)
+        self.old_done_roadmap = posixpath.join(state.OLD_DONE_DIR, posixpath.basename(self.path))
         full = os.path.join(root, self.path)
         if not os.path.isfile(full):
             fail(f"no roadmap {self.path} in {root}")
@@ -339,38 +380,75 @@ class Roadmap:
         if self.text is None:
             fail(f"{full}: can't read it as UTF-8 text")
         self.lines = self.text.splitlines(keepends=True)
-        self.parse()
+        self.parse(strict)
+        self.plans = self.plans_dir()
+        self.done_roadmap = posixpath.join(self.plans, DONE_NAME)
+        self.done_dir = self.plans
 
-    def in_done(self, p):
-        return p.startswith(self.done + "/")
+    def old(self, p):
+        """In the layout of roadmap 2.0."""
+        return any(p.startswith(d + "/") for d in self.old_dirs)
 
     def archived(self, p):
-        """In docs/done/, or in the old archive plans/done/."""
-        return self.in_done(p) or p.startswith(self.old_done + "/")
+        """In an archive of roadmap 2.0 (docs/done/, plans/done/ beside the roadmap): finished."""
+        return any(p.startswith(d + "/") for d in self.old_archives)
+
+    def placed(self, p):
+        """In the plans directory, and not in the layout of roadmap 2.0."""
+        return (not self.plans or p.startswith(self.plans + "/")) and not self.old(p)
 
     def split_top(self, p):
-        """For a file in a subdirectory of plans/work/ or plans/done/ (a split plan), that top
-        subdirectory; else None."""
-        for d in (self.work, self.old_done):
+        """For a file in a subdirectory of a directory of roadmap 2.0's layout (a split plan),
+        that top subdirectory; else None."""
+        for d in self.old_dirs:
             if p.startswith(d + "/") and "/" in p[len(d) + 1 :]:
                 return posixpath.join(d, p[len(d) + 1 :].split("/", 1)[0])
         return None
 
     def kind(self, text, p, image):
-        """spec, plan or None: what a link to the repository path p with this text is."""
+        """spec, plan, done (a finished plan) or None: what a link to the repository path p
+        with this text is."""
         if image or os.path.isdir(os.path.join(self.root, p)):
             return None
-        kind = text.strip().lower()
-        return kind if kind in ("spec", "plan") else None
+        kind = " ".join(text.split()).lower()
+        if kind in ("spec", "plan"):
+            return kind
+        return "done" if TICKED_TEXT.fullmatch(kind) else None
 
-    def parse(self):
+    def plans_dir(self):
+        """The plans directory (see the description of this module)."""
+        linked = [p for t in self.todos for _, p in t.links if not self.old(p)]
+        dirs = list(dict.fromkeys(posixpath.dirname(p) for p in linked))
+        for d in dirs:
+            while True:
+                if is_file(self.root, posixpath.join(d, DONE_NAME)):
+                    return d
+                if not d:
+                    break
+                d = posixpath.dirname(d)
+        if dirs:
+            count = collections.Counter(posixpath.dirname(p) for p in linked)
+            return max(dirs, key=count.__getitem__)  # max takes the first on a tie
+        out = git(self.root, "ls-files", "-z", "-co", "--exclude-standard").stdout
+        found = {f for f in out.split("\0") if posixpath.basename(f) == DONE_NAME
+                 and not f.startswith(".claude/worktrees/") and is_file(self.root, f)}
+        return posixpath.dirname(found.pop()) if len(found) == 1 else DEFAULT_PLANS
+
+    def parse(self, strict=True):
         kinds = kinds_of(self.lines)
         found = [i for i, k in enumerate(kinds) if isinstance(k, tuple) and k[1].lower() == "todos"]
+        self.todos, self.headings = [], []
+        problem = None
         if not found:
-            fail(f"{self.path} has no TODOs section.\n{LAYOUT}")
-        if len(found) > 1:
-            fail(f"{self.path} has {len(found)} TODOs sections (lines"
-                 f" {', '.join(str(i + 1) for i in found)}): keep one.\n{LAYOUT}")
+            problem = f"{self.path} has no TODOs section.\n{LAYOUT}"
+        elif len(found) > 1:
+            problem = (f"{self.path} has {len(found)} TODOs sections (lines"
+                       f" {', '.join(str(i + 1) for i in found)}): keep one.\n{LAYOUT}")
+        if problem:
+            if strict:
+                fail(problem)
+            self.start = self.end = None
+            return
         self.start = start = found[0]
         level = kinds[start][0]
         self.end = next((i for i in range(start + 1, len(self.lines))
@@ -399,8 +477,13 @@ class Roadmap:
             for i in range(t.start, t.end):
                 for text, p, image in links(self.lines[i], self.dir):
                     kind = self.kind(text, p, image)
+                    if kind == "done":
+                        kind = "plan"
+                        t.ticked.add(p)
                     if kind:
                         t.links.append((kind, p))
+                    if kind == "plan" and (p in t.ticked or self.archived(p)):
+                        t.finished.add(p)
         count = collections.Counter(int(t.digits) for t in self.todos if t.digits is not None)
         for t in self.todos:
             if t.digits is not None and count[int(t.digits)] > 1:
@@ -443,10 +526,13 @@ class Roadmap:
 class Change:
     """What a command changes, decided in memory first: files moved or renamed (`moves`, old
     -> new, every file of a moved directory too; `dirs`, directories moved whole; those in
-    `missing` are not on disk, only their links change), the new contents of files (`writes`,
-    at their final paths), the lines it reports and commits (`report`) and the lines it only
-    prints (`notes`). `moving` names every file the command moves to docs/done/, before the
-    first `move`; `tops` keeps the place in docs/done/ of each split plan's directory."""
+    `missing` are not on disk, only their links change; those in `removes` are deleted, their
+    links going to their new path all the same), the new contents of files (`writes`, at their
+    final paths), the plans whose links become `plan ✓` (`ticks`), the lines it reports and
+    commits (`report`) and the lines it only prints (`notes`). `moving` names every file the
+    command moves into the plans directory, before the first `move`; `tops` keeps the place
+    there of each split plan's directory; `joining` is roadmap 2.0's done roadmap when it joins
+    the done roadmap."""
 
     def __init__(self, rm):
         self.rm = rm
@@ -454,11 +540,14 @@ class Change:
         self.moves = {}
         self.dirs = {}
         self.missing = set()
+        self.removes = set()
         self.writes = {}
+        self.ticks = set()
         self.report = []
         self.notes = []
         self.moving = set()
         self.tops = {}
+        self.joining = None
         self._index = None
 
     def where(self, p):
@@ -485,12 +574,12 @@ class Change:
                 or any(x == path or x.startswith(under) for x in targets))
 
     def names(self, name, label):
-        """The paths in docs/done/ for name, in the order tried: name, `<label>-<name>`,
-        `<label>-2-<name>`, …"""
-        yield posixpath.join(self.rm.done, name)
+        """The paths in the plans directory for name, in the order tried: name,
+        `<label>-<name>`, `<label>-2-<name>`, …"""
+        yield posixpath.join(self.rm.plans, name)
         for k in itertools.count(1):
             new = f"{label}-{name}" if k == 1 else f"{label}-{k}-{name}"
-            yield posixpath.join(self.rm.done, new)
+            yield posixpath.join(self.rm.plans, new)
 
     def files_in(self, top):
         """The files under the directory top, tracked or untracked and not ignored."""
@@ -499,10 +588,10 @@ class Change:
                 if f and os.path.lexists(os.path.join(self.root, f))]
 
     def place(self, top, label, rels):
-        """The directory in docs/done/ for the split plan's directory top, the files rels
-        (paths inside top) going there now: its name, `<label>-<name>`, …, the first one not in
-        use, or in use as the place of top's files moved earlier (the TODOs section links a
-        spec or plan in it) without any of rels there."""
+        """The directory in the plans directory for the split plan's directory top, the files
+        rels (paths inside top) going there now: its name, `<label>-<name>`, …, the first one
+        not in use, or in use as the place of top's files moved earlier (the TODOs section
+        links a spec or plan in it) without any of rels there."""
         linked = {p for t in self.rm.todos for _, p in t.links}
         for new in self.names(posixpath.basename(top), label):
             if not self.taken(new):
@@ -511,19 +600,19 @@ class Change:
                     and not any(self.taken(posixpath.join(new, r)) for r in rels)):
                 return new
 
-    def move(self, old, label):
-        """Move the file old to docs/done/, once. A name taken there gets `<label>-`. A file in
-        a subdirectory of plans/work/ or plans/done/ (a split plan) takes that whole top
-        subdirectory along when every spec and plan the TODOs section links in it is in
-        `moving` or in plans/done/; else it goes alone, to its path inside that directory's
-        place in docs/done/ (see `place`)."""
+    def move(self, old, label, name=None):
+        """Move the file old into the plans directory, once, named name (default: its own
+        name); a name in use there gets `<label>-`. A file in a subdirectory of a directory of
+        roadmap 2.0's layout (a split plan) takes that whole top subdirectory along when every
+        spec and plan the TODOs section links in it is in `moving`; else it goes alone, to its
+        path inside that directory's place in the plans directory (see `place`)."""
         rm = self.rm
-        if self.where(old) != old or rm.in_done(old):
+        if self.where(old) != old:
             return
         top = rm.split_top(old)
         if top is not None:
             linked = [p for t in rm.todos for _, p in t.links if rm.split_top(p) == top]
-            if all(p in self.moving or rm.archived(p) for p in linked):
+            if all(p in self.moving for p in linked):
                 self.move_dir(top, label)
                 return
             if top not in self.tops:
@@ -531,7 +620,8 @@ class Change:
                 self.tops[top] = self.place(top, label, rels)
             new = posixpath.join(self.tops[top], old[len(top) + 1 :])
         else:
-            new = next(n for n in self.names(posixpath.basename(old), label) if not self.taken(n))
+            new = next(n for n in self.names(name or posixpath.basename(old), label)
+                       if not self.taken(n))
         self.moves[old] = new
         if is_file(self.root, old):
             self.report.append(f"moved {old} -> {new}")
@@ -540,8 +630,8 @@ class Change:
             self.report.append(f"relinked {old} -> {new} (no such file)")
 
     def move_dir(self, top, label):
-        """Move the directory top whole to its place in docs/done/ (see `place`), into the
-        files of it that went there earlier."""
+        """Move the directory top whole to its place in the plans directory (see `place`), into
+        the files of it that went there earlier."""
         on_disk = os.path.isdir(os.path.join(self.root, top))
         files = self.files_in(top) if on_disk else []
         new = self.tops.get(top) or self.place(top, label, [f[len(top) + 1 :] for f in files])
@@ -552,6 +642,18 @@ class Change:
         for f in files:
             self.moves[f] = new + f[len(top) :]
         self.report.append(f"moved {top}/ -> {new}/")
+
+    def join(self, old):
+        """Roadmap 2.0's done roadmap old joins the done roadmap: it moves there, or, when the
+        done roadmap exists, its todos go to the done roadmap's end (see `render`)."""
+        rm = self.rm
+        self.joining = old
+        self.moves[old] = rm.done_roadmap
+        if is_file(self.root, rm.done_roadmap):
+            self.removes.add(old)
+            self.report.append(f"merged {old} into {rm.done_roadmap}")
+        else:
+            self.report.append(f"moved {old} -> {rm.done_roadmap}")
 
     def rename(self, old, new):
         self.moves[old] = new
@@ -564,9 +666,10 @@ class Change:
     def render(self, gone=(), numbers=None, marks=None, flat=False):
         """Fill `writes`: the todos in `gone` [(todo, number)] leave the TODOs section for the
         done roadmap (see `place`); `numbers` {todo: number} and `marks` {todo: mark} rewrite
-        first lines; `flat` drops the sub-headings of the TODOs section; links to moved files
-        are fixed in the TODOs section, the done roadmap, the moved files and the tracked
-        files `git grep` finds them in, unless such a file has uncommitted changes."""
+        first lines; the links to the plans in `ticks` become `plan ✓`; `flat` drops the
+        sub-headings of the TODOs section; `joining` joins the done roadmap; links to moved
+        files are fixed in the roadmap, the done roadmap, the moved files and the tracked files
+        `git grep` finds them in, unless such a file has uncommitted changes."""
         rm, where = self.rm, self.where
         numbers, marks = numbers or {}, marks or {}
         leaving = {t.start: t for t, _ in gone}
@@ -584,31 +687,50 @@ class Change:
                 line = t.line(numbers[t], t.mark)
             elif t in marks:
                 line = t.marked(marks[t])
-            section.append(relink(line, rm.dir, rm.dir, where))
+            section.append(relink(tick(line, rm.dir, self.ticks), rm.dir, rm.dir, where))
             i += 1
-        after = rm.lines[rm.end :]
-        self.write(rm.path, rm.text, "".join(rm.lines[: rm.start + 1] + tidy(section, after) + after))
+        kinds = kinds_of(rm.lines)  # outside the TODOs section only links to moved files change
+        outside = [line if kinds[k] == "fence" else relink(line, rm.dir, rm.dir, where)
+                   for k, line in enumerate(rm.lines)]
+        before, after = outside[: rm.start + 1], outside[rm.end :]
+        self.write(rm.path, rm.text, "".join(before + tidy(section, after) + after))
 
         old = read_text(self.root, rm.done_roadmap)
         if old is None and is_file(self.root, rm.done_roadmap):
             fail(f"{rm.done_roadmap}: can't read it as UTF-8 text")
-        text = relink(old or "", rm.done, rm.done, where)
-        if gone:
+        text = relink(old or "", rm.done_dir, rm.done_dir, where)
+        if self.joining:
+            joined = read_text(self.root, self.joining)
+            if joined is None:
+                fail(f"{self.joining}: can't read it as UTF-8 text")
+            joined = relink(joined, posixpath.dirname(self.joining), rm.done_dir, where)
             if old is None:
+                text = joined
+            else:  # its todos after the done roadmap's, without its title
+                lines = joined.splitlines(keepends=True)
+                first = next((k for k, line in enumerate(lines) if line.strip()), None)
+                title = kinds_of(lines)[first] if first is not None else None
+                if isinstance(title, tuple) and title[0] == 1:
+                    lines = lines[first + 1 :]
+                body = "".join(lines).lstrip("\r\n")
+                if body.strip():
+                    text = (text.rstrip("\r\n") + "\n\n" if text.strip() else "") + body
+        if gone:
+            if not text.strip():
                 text = "# Done\n\n"
-            elif text and not text.endswith("\n"):
+            elif not text.endswith("\n"):
                 text += "\n"
             for t, number in gone:
                 block = []
                 for k in range(t.start, t.end):
                     line = t.line(number, "x") if k == t.start else rm.lines[k]
-                    line = relink(line, rm.dir, rm.done, where)
+                    line = relink(tick(line, rm.dir, self.ticks), rm.dir, rm.done_dir, where)
                     block.append(line if line.endswith("\n") else line + "\n")
                 text = place(text, t.heading, block)
         self.write(rm.done_roadmap, old or "", text)
 
         for o, n in self.moves.items():
-            if o not in self.missing:
+            if o not in self.missing and o != self.joining:
                 text = read_text(self.root, o)
                 if text is not None:
                     self.write(n, text, relink(text, posixpath.dirname(o), posixpath.dirname(n), where))
@@ -640,8 +762,8 @@ class Change:
         """Make the changes on disk and commit exactly their files; on any failure undo them,
         the index included, and fail. The commit's short hash."""
         root = self.root
-        real = {o: n for o, n in self.moves.items() if o not in self.missing}
-        paths = list(dict.fromkeys([*real, *real.values(), *self.writes]))
+        real = {o: n for o, n in self.moves.items() if o not in self.missing | self.removes}
+        paths = list(dict.fromkeys([*real, *real.values(), *self.removes, *self.writes]))
         tracked = set(git(root, "ls-files", "-z", "--", *paths).stdout.split("\0"))
         tracked |= set(git(root, "ls-tree", "-r", "-z", "--name-only", "HEAD", "--", *paths,
                            check=False).stdout.split("\0"))
@@ -653,6 +775,8 @@ class Change:
             for o, n in real.items():
                 makedirs(root, posixpath.dirname(n), made)
                 os.rename(os.path.join(root, o), os.path.join(root, n))
+            for o in self.removes:
+                os.remove(os.path.join(root, o))
             for p, text in self.writes.items():
                 makedirs(root, posixpath.dirname(p), made)
                 with open(os.path.join(root, p), "w", encoding="utf-8", newline="") as f:
@@ -672,9 +796,9 @@ class Change:
                     os.rmdir(parent)
                 except OSError:
                     pass
-        for o in real:  # a split plan's directory that its last file left
-            top, d = self.rm.split_top(o), posixpath.dirname(o)
-            while top and (d == top or d.startswith(top + "/")):
+        for o in [*real, *self.removes]:  # the directories that their last file left
+            d = posixpath.dirname(o)
+            while d:
                 try:
                     os.rmdir(os.path.join(root, d))
                 except OSError:
@@ -792,15 +916,10 @@ def guard(repo, base=None):
 
 
 def cmd_path(repo, args):
-    given = state.roadmap_path(repo.root, args.roadmap)
-    if given is None:
-        fail(f"no roadmap in {repo.root}: none of {', '.join(state.ROADMAPS)} is there;"
-             " name it with --roadmap")
-    path = repo_path(given, "the roadmap")
-    if not os.path.isfile(os.path.join(repo.root, path)):
-        fail(f"no roadmap {path} in {repo.root}")
-    print(path)
-    print(posixpath.join(state.DONE_DIR, posixpath.basename(path)))
+    rm = Roadmap(repo.root, args.roadmap, strict=False)
+    print(rm.path)
+    print(rm.plans or ".")
+    print(rm.done_roadmap)
 
 
 def cmd_todos(repo, args):
@@ -836,21 +955,11 @@ def cmd_finish(repo, args):
         if strangers:
             fail(f"not a plan of todo {t.label}: {', '.join(strangers)}"
                  f" (its plans: {', '.join(plans) or 'none'})")
-        finished_plan = {p: rm.archived(p) or p in named for p in plans}
         kinds = [k for k, _ in t.links]
-        finished = planned(kinds) and bool(plans) and all(finished_plan.values())
-        spec_done = {}  # a spec goes along when the todo is finished or each plan after it is
-        for k, (kind, p) in enumerate(t.links):
-            if kind == "spec":
-                after = list(itertools.takewhile(lambda x: x[0] == "plan", t.links[k + 1 :]))
-                spec_done[p] = spec_done.get(p) or finished or (
-                    bool(after) and all(finished_plan[q] for _, q in after))
+        finished = (planned(kinds) and bool(plans)
+                    and all(p in t.finished or p in named for p in plans))
         change = Change(rm)
-        change.moving = {p for kind, p in t.links if (kind == "plan" and p in named)
-                         or (kind == "spec" and spec_done.get(p))}
-        for _, p in t.links:
-            if p in change.moving:
-                change.move(p, t.label)
+        change.ticks = {p for p in named if p not in t.ticked}
         mark = rm.back(t)
         if finished:
             change.render(gone=[(t, t.digits)])
@@ -859,11 +968,11 @@ def cmd_finish(repo, args):
         if not change.changed():
             print(f"unchanged {t.label} [{mark}]")
             return
-        moved = change.moves or change.dirs
-        subject = ("done" if finished else "plans done" if moved else "back to building")
+        subject = "done" if finished else "plan done" if change.ticks else "back to building"
         done = change.apply(f"{t.label}: {subject}")
-    for line in change.report + change.notes:
-        print(line)
+    for p in named:
+        if p in change.ticks:
+            print(f"finished {p}")
     print(f"done {t.label}" if finished else f"marked {t.label} [{mark}]")
     print(f"committed {done}")
 
@@ -881,49 +990,31 @@ def cmd_fix(repo, args):
         guard(repo)
         rm = Roadmap(repo.root, args.roadmap)
         change = Change(rm)
-        done_text = read_text(repo.root, rm.done_roadmap) or ""
-        done_lines = done_text.splitlines()
-        items = done_items(done_text)
-        top = max((n for _, n, _ in items), default=0)
+        old = rm.old_done_roadmap  # (0) roadmap 2.0's done roadmap joins the done roadmap
+        joining = old != rm.done_roadmap and is_file(repo.root, old)
+        done_roadmaps = [rm.done_roadmap, *([old] if joining else [])]
+        texts = {}
+        for p in done_roadmaps:
+            texts[p] = read_text(repo.root, p)
+            if texts[p] is None and is_file(repo.root, p):
+                fail(f"{p}: can't read it as UTF-8 text")
+        if joining:
+            change.join(old)
+        top = max((n for p in done_roadmaps for _, n, _ in done_items(texts[p] or "")), default=0)
 
-        gone = []  # (1) [x] todos leave, their specs and plans go to docs/done/
-        change.moving = {p for t in rm.todos if t.mark == "x" for _, p in t.links}
+        gone = []  # (1) [x] todos leave for the done roadmap
         for t in rm.todos:
             if t.mark != "x":
                 continue  # the label as written, F57 too; only a todo without one gets a number
             number = t.digits if t.digits is not None else t.lettered or str(top + 1)
             top = max(top, number_of(number))
-            for _, p in t.links:
-                change.move(p, number)
             gone.append((t, number))
             change.report.append(f"done {number}: {t.title}")
         leaving = {t for t, _ in gone}
         staying = [t for t in rm.todos if t not in leaving]
         numbers = {t: top + 1 + k for k, t in enumerate(staying)}
 
-        # (2) files in plans/done/ that the TODOs section or the done roadmap links
-        owners, labels = rm.owners(), dict(gone)
-        sources = []
-        for i in range(rm.start + 1, rm.end):
-            t = owners.get(i)
-            label = labels.get(t) or (str(numbers[t]) if t in numbers else None)
-            sources.append((rm.lines[i], rm.dir, label))
-        label, by_line = None, {i: written for i, _, written in items}
-        for i, line in enumerate(done_lines):
-            if i in by_line:
-                label = by_line[i]
-            elif line.strip() and line[0] not in " \t":
-                label = None
-            sources.append((line, rm.done, label))
-        for line, base, label in sources:
-            for _, p, _ in links(line, base):
-                top_dir = rm.split_top(p)
-                if p.startswith(rm.old_done + "/") and (
-                        os.path.isdir(os.path.join(repo.root, top_dir)) if top_dir
-                        else is_file(repo.root, p)):
-                    change.move(p, label or "old")
-
-        # (3) numbering
+        # (2) numbering
         branches = set(repo.branches())
 
         def note(old):
@@ -940,41 +1031,82 @@ def cmd_fix(repo, args):
                 renumber[t] = n
                 change.report.append(f"renumbered {t.digits} -> {n}{note(t.digits)}")
 
-        # (4) TODOs is one flat list
+        # (3) TODOs is one flat list
         for _, text in rm.headings:
             change.report.append(f"removed heading {text}")
 
-        # (5) the label prefix of the open todos' files in plans/work/: their current number
+        # (4) the specs and plans that the TODOs section and the done roadmap link go to the
+        # plans directory, except those of a todo that a build lists in its plans
         building = {}  # plan -> the branch whose build lists it in its plans
         for w in repo.worktrees():
             s = state.Store(w["path"]).read()[0] if w["exists"] else None
             for plan in (s or {}).get("plans", []):
                 building.setdefault(plan, w["branch"])
+        busy = {t: next((building[p] for p in t.paths() if p in building), None) for t in rm.todos}
+        owners, labels = rm.owners(), dict(gone)
+        sources = []  # (a line, the directory its links start from, its todo, its label)
+        for i in range(rm.start + 1, rm.end):
+            t = owners.get(i)
+            label = labels.get(t) or (str(numbers[t]) if t in numbers else None)
+            sources.append((rm.lines[i], rm.dir, t, label))
+        for p in done_roadmaps:
+            label, by_line = None, {i: written for i, _, written in done_items(texts[p] or "")}
+            for i, line in enumerate((texts[p] or "").splitlines()):
+                if i in by_line:
+                    label = by_line[i]
+                elif line.strip() and line[0] not in " \t":
+                    label = None
+                sources.append((line, posixpath.dirname(p), None, label))
+        wanted, kept, linked = {}, set(), set()  # wanted: file -> (label, new name or None)
+        for line, base, t, label in sources:
+            for text, p, image in links(line, base):
+                if not rm.kind(text, p, image):
+                    continue
+                linked.add(p)
+                if rm.placed(p) or p in wanted or p in kept:
+                    continue
+                user = building.get(p) or (busy[t] if t is not None else None)
+                if user:
+                    kept.add(p)
+                    change.notes.append(f"not moved {p} (its build {user} uses it)")
+                    continue
+                name = None
+                if t in numbers and rm.split_top(p) is None:
+                    name = renumbered(posixpath.basename(p), numbers[t])
+                wanted[p] = (label or "old", name)
+        change.moving = set(wanted)
+        for p, (label, name) in wanted.items():
+            change.move(p, label, name)
+
+        # (5) a plan in an archive of roadmap 2.0 is finished: its link says so
+        change.ticks = {p for t in staying for p in t.paths("plan")
+                        if rm.archived(p) and p not in t.ticked}
+        for p in sorted(change.ticks):
+            change.report.append(f"finished {change.where(p)}")
+
+        # (6) the label prefix of the open todos' files in the plans directory: their number
         for t in staying:
-            own = t.paths()
-            busy = next((building[p] for p in own if p in building), None)
-            for p in own:
-                if (posixpath.dirname(p) != rm.work or change.where(p) != p
+            for p in t.paths():
+                if (posixpath.dirname(p) != rm.plans or change.where(p) != p
                         or not is_file(repo.root, p)):
                     continue
                 name = renumbered(posixpath.basename(p), numbers[t])
                 if name is None:
                     continue
-                new = posixpath.join(rm.work, name)
-                if busy:
-                    change.notes.append(f"not renamed {p} (its build {busy} uses it)")
+                new = posixpath.join(rm.plans, name)
+                if busy[t]:
+                    change.notes.append(f"not renamed {p} (its build {busy[t]} uses it)")
                 elif change.taken(new):
                     change.notes.append(f"not renamed {p} ({new} exists)")
                 else:
                     change.rename(p, new)
 
-        # (6) what nothing links stays in plans/done/
-        out = git(repo.root, "ls-files", "-z", "-co", "--exclude-standard", "--", rm.old_done).stdout
-        left = [f for f in dict.fromkeys(out.split("\0"))
-                if f and os.path.lexists(os.path.join(repo.root, f)) and change.where(f) == f]
-        if left:
-            n = len(left)
-            change.notes.append(f"left {n} unlinked file{'' if n == 1 else 's'} in {rm.old_done}/")
+        # (7) what nothing links stays in the layout of roadmap 2.0
+        for d in rm.old_dirs:
+            left = [f for f in change.files_in(d) if change.where(f) == f and f not in linked]
+            if left:
+                n = len(left)
+                change.notes.append(f"left {n} unlinked file{'' if n == 1 else 's'} in {d}/")
 
         change.render(gone=gone, numbers=renumber, flat=True)
         if not change.changed():
@@ -1020,7 +1152,7 @@ def main():
     argv, files, given = split_files(sys.argv[1:])
     p = state.Parser(prog="roadmap.py", description=__doc__,
                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    help_ = "default: the first of " + ", ".join(state.ROADMAPS)
+    help_ = "default: " + state.ROADMAP
     p.add_argument("--roadmap", dest="roadmap_first", metavar="ROADMAP", help=help_)
     sub = p.add_subparsers(dest="command", required=True)
     c = sub.add_parser("path")

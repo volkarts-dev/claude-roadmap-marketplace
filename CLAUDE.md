@@ -43,7 +43,7 @@ needs a Claude process or `CLAUDE_PID`):
 T=$(mktemp -d) && git -C "$T" init -q -b main && cd "$T" && git commit -q --allow-empty -m init
 export CLAUDE_PID=$$ CLAUDE_CODE_SESSION_ID=test-session
 S=/path/to/plugins/roadmap/skills/auto-build/state.py
-python3 $S init && python3 $S claim 1 --roadmap ROADMAP.md plans/work/1-plan.md  # last line: worktree <path>
+python3 $S init && python3 $S claim 1 --roadmap docs/roadmap.md docs/plans/1-plan.md  # last line: worktree <path>
 W="$T/.claude/worktrees/roadmap-1" && echo x > "$W/f" && python3 $S commit 1 -- f <<<'1: add f'
 python3 $S show && python3 $S update 1
 echo '{"session_id":"test-session","cwd":"'"$W"'"}' | python3 /path/to/plugins/roadmap/scripts/session_label.py title
@@ -54,19 +54,23 @@ The hooks wrap `session_label.py` in `2>/dev/null || true`, so errors there are 
 piping JSON in as above.
 
 `roadmap.py` in the same repository, with the base branch checked out (each changing command
-commits); the roadmap is `docs/roadmap.md`, found without `--roadmap`, and the archive
-`docs/done/` at the repository root:
+commits); the roadmap is `docs/roadmap.md`, found without `--roadmap`, its plans directory
+`docs/plans/` and its done roadmap `docs/plans/old_roadmap.md`:
 
 ```sh
 R=/path/to/plugins/roadmap/skills/auto-build/roadmap.py
-mkdir -p docs/plans/work && touch docs/plans/work/1-add-g.md docs/plans/work/1-add-g-plan.md
-printf '# Roadmap\n\n## TODOs\n\n1. [p] Add g [spec](plans/work/1-add-g.md) [plan](plans/work/1-add-g-plan.md)\n\n## Ideas\n\n- h\n' >docs/roadmap.md
-git add -A && git commit -qm roadmap && python3 $R todos        # label "1", mark "p", problem null
-python3 $R mark docs/plans/work/1-add-g-plan.md r --base main    # marked 1 [r], committed <hash>
-python3 $R finish docs/plans/work/1-add-g-plan.md --base main -- docs/plans/work/1-add-g-plan.md
-cat docs/done/roadmap.md && ls docs/done                         # 1. [x] Add g …; the spec and the plan
+mkdir -p docs/plans && touch docs/plans/1-add-g.md docs/plans/1-add-g-plan.md
+printf '# Roadmap\n\n## TODOs\n\n1. [p] Add g [spec](plans/1-add-g.md) [plan](plans/1-add-g-plan.md)\n\n## Ideas\n\n- h\n' >docs/roadmap.md
+git add -A && git commit -qm roadmap && python3 $R todos        # label "1", mark "p", done_plans []
+python3 $R path                                                  # docs/roadmap.md, docs/plans, docs/plans/old_roadmap.md
+python3 $R mark docs/plans/1-add-g-plan.md r --base main         # marked 1 [r], committed <hash>
+python3 $R finish docs/plans/1-add-g-plan.md --base main -- docs/plans/1-add-g-plan.md
+cat docs/plans/old_roadmap.md && ls docs/plans                   # 1. [x] Add g … [plan ✓](1-add-g-plan.md); nothing moved
 python3 $R fix --dry-run                                         # nothing to fix
 ```
+
+A roadmap of 2.0 (files in `docs/plans/work/` and `docs/done/`, done roadmap
+`docs/done/roadmap.md`) shows `fix`'s migration: `python3 $R fix --dry-run` lists the moves.
 
 ## Releasing
 
@@ -75,23 +79,26 @@ validate, commit, `claude plugin tag plugins/roadmap` (INSTALL.md section 4).
 
 ## Architecture
 
-Workflow on a user's repository: a roadmap (the path given, else the one the project's
-CLAUDE.md names, else the first of `ROADMAP.md`, `docs/ROADMAP.md`, `roadmap.md` and
-`docs/roadmap.md`) has a `TODOs` section, one flat list of numbered todos, `<n>. [<mark>]
-<title and links>`, marked `[ ]` open, `[s]` specified, `[p]` planned, `[r]` in review, `[x]`
-done, and an `Ideas` section no skill reads. `create-spec` specs the next open todo, a todo
-named by its number, or a new one it adds from a description: it writes `<n>[.<part>]-<slug>.md`
-under `plans/work/` beside the roadmap, links it as `[spec](…)` and marks the todo `[s]`;
-`create-plan` writes a plan of tasks and checkpoints, named after its spec with `-plan`, links
-it as `[plan](…)` right after its spec and marks the todo `[p]` once every spec has a plan;
-`auto-build` builds each todo on its own branch, one plan after another: when a plan's steps
-are finished it marks the todo `[r]`, has the plan's work code-reviewed, merges it into the
-base branch, and moves the plan and its finished spec to `docs/done/` at the repository root
-and a todo with nothing left to build to the done roadmap, `docs/done/<roadmap file name>`, as
-`[x]`. `fix-roadmap` moves `[x]` todos there too, under the headings they had and with their
-labels as written (`F57` too), numbers the todos in order, the first one more than the done
-roadmap's highest number (letters don't count), and renames the files of open todos in
-`plans/work/` to their new numbers.
+Workflow on a user's repository: a roadmap (the path given, else the one the project's CLAUDE.md
+names, else `docs/roadmap.md`) has a `TODOs` section, one flat list of numbered todos, `<n>.
+[<mark>] <title and links>`, marked `[ ]` open, `[s]` specified, `[p]` planned, `[r]` in review,
+`[x]` done, and an `Ideas` section no skill reads. `create-spec` specs the next open todo, a
+todo named by its number, or a new one it adds from a description: it writes
+`<n>[.<part>]-<slug>.md` in the plans directory (`docs/plans/` unless the roadmap's links lead
+elsewhere, see `roadmap.py`), links it as `[spec](…)` and marks the todo `[s]`; `create-plan`
+writes a plan of tasks and checkpoints, named after its spec with `-plan`, links it as
+`[plan](…)` right after its spec and marks the todo `[p]` once every spec has a plan;
+`auto-build` builds each todo on its own branch, one plan after another: when a plan's steps are
+finished it marks the todo `[r]`, has the plan's work code-reviewed, merges it into the base
+branch, makes the plan's link `[plan ✓](…)` and moves a todo with nothing left to build to the
+done roadmap, `old_roadmap.md` in the plans directory, as `[x]`: specs and plans never move when
+they are done. `fix-roadmap` moves `[x]` todos there too, under the headings they had and with
+their labels as written (`F57` too), numbers the todos in order, the first one more than the
+done roadmap's highest number (letters don't count), renames the files of open todos in the
+plans directory to their new numbers, and moves every spec and plan the roadmap and the done
+roadmap link outside the plans directory, or in the layout of roadmap 2.0 (`plans/work/` and
+`plans/done/` beside the roadmap, `docs/done/`), into it, fixing the links to them; 2.0's done
+roadmap, `docs/done/<roadmap file name>`, becomes or joins `old_roadmap.md`.
 
 `auto-build` (`skills/auto-build/SKILL.md`) is a coordinator that never implements anything
 itself. It hands each task to a fresh `roadmap:task-builder` subagent (`agents/task-builder.md`),
@@ -124,21 +131,20 @@ steps from the roadmap"). When every step of the current plan is finished, the p
 into the branch, as it does when the session enters the todo, and a merge that conflicts, or
 that `update` doesn't report as `planning files only`, is checked by a task-builder of kind
 `merge`; when the code review lets the plan land, `state.py land` merges the branch into the
-base with `--no-ff` and a message that records every finished step of that plan without
-`landed` (`land --plan <plan>`), one line each, and every fix of the code review (`land_fixes`)
-as `<id> fix <status> <commit or -> <summary's first sentence, at most 80 characters>`, and
-sets `landed` on those steps; then `roadmap.py finish` moves the plan, and its spec once all
-the spec's plans are done, to `docs/done/`, fixes the links and moves or re-marks the todo's
-lines in one commit in the main checkout. With plans left, the session goes on with the next
-one in the same worktree; after the last, it leaves the worktree (`ExitWorktree`) and `state.py
-release` removes the worktree and the branch, which it does only when everything of the todo
-has landed. A build (state, branch `roadmap/<slug>`, worktree) is named by the todo's label
-when it was claimed and keeps that name, and `fix-roadmap` keeps the names of its files, when
-the line is renumbered; auto-build matches a todo to its build by their plans. The roadmap is
-read and changed only in the main checkout. Sessions share only the roadmap on the base branch,
-git and two lock files in the shared git dir, so several, also on other hosts sharing the
-repository, can build at once, each on its own todos. git records worktree paths, so every host
-mounts the repository at the same absolute path, or every host has git 2.48 or later and
+base with `--no-ff` and a message that records every finished step of that plan without `landed`
+(`land --plan <plan>`), one line each, and every fix of the code review (`land_fixes`) as `<id>
+fix <status> <commit or -> <summary's first sentence, at most 80 characters>`, and sets `landed`
+on those steps; then `roadmap.py finish` makes the plan's link `plan ✓` and moves or re-marks
+the todo's lines in one commit in the main checkout. With plans left, the session goes on with
+the next one in the same worktree; after the last, it leaves the worktree (`ExitWorktree`) and
+`state.py release` removes the worktree and the branch, which it does only when everything of
+the todo has landed. A build (state, branch `roadmap/<slug>`, worktree) is named by the todo's
+label when it was claimed and keeps that name, and `fix-roadmap` keeps the names of its files,
+when the line is renumbered; auto-build matches a todo to its build by their plans. The roadmap
+is read and changed only in the main checkout. Sessions share only the roadmap on the base
+branch, git and two lock files in the shared git dir, so several, also on other hosts sharing
+the repository, can build at once, each on its own todos. git records worktree paths, so every
+host mounts the repository at the same absolute path, or every host has git 2.48 or later and
 `worktree.useRelativePaths` set (INSTALL.md).
 
 Contracts that span files. Changing one side means changing the other:
@@ -204,22 +210,27 @@ Contracts that span files. Changing one side means changing the other:
   label, marks `[ ]` `[s]` `[p]` `[r]` `[x]`, also in backticks. Nothing outside it (`Ideas`,
   intro, other sections) is read or changed by any skill or script, except `fix-roadmap`
   restructuring a roadmap that has no TODOs section, on the user's yes, in a commit of its own
-  (`state.py commit --main --changed`), and `fix` removing sub-headings inside it after moving
-  their done todos to the done roadmap under `## <heading>`. A link whose text is `spec` is a
-  spec, one whose text is `plan` a plan; other links are neither. A spec is planned when a plan
-  link follows it before the next spec link. A todo without a number or with a duplicate one
+  (`state.py commit --main --changed`), `fix` removing sub-headings inside it after moving
+  their done todos to the done roadmap under `## <heading>`, and `fix` relinking links to the
+  files it moves. A link whose text is `spec` is a spec, one whose text is `plan` a plan, one
+  whose text is `plan ✓` a finished plan (`finish` writes it, `todos` lists those as
+  `done_plans`); other links are neither. A spec is planned when a plan link, finished or not,
+  follows it before the next spec link. A todo without a number or with a duplicate one
   has a `problem` and a `null` label in `roadmap.py todos` (`number` keeps what is written):
   auto-build claims and lands none, `fix` numbers it; the skills go by `problem` and find a
-  named todo by `number`. Work in progress is in `plans/work/` beside the roadmap, finished
-  specs and plans in `docs/done/` at the repository root (a spec or plan in a subdirectory of
-  `plans/work/` goes to the same path under `docs/done/`; the last one the TODOs section links
-  there takes the rest of the directory along), done todos in `docs/done/<roadmap file name>`;
-  `state.py update`'s `planning files only` counts the roadmap, `plans/` beside it and
-  `docs/done/`. `fix` moves linked files from the old archive, the `plans/done/` beside the
-  roadmap, and from no other `done/`. `[r]` lasts from auto-build's landing step 1 to `finish`
-  (landing step 5), or to `mark back` from a sync or when the user gives the todo up. The
-  skills read `todos`' JSON fields, the output lines of `mark` and `finish` (auto-build) and of
-  `fix` (fix-roadmap's report): changing one means changing the skill that reads it.
+  named todo by `number`. Specs and plans are in the plans directory, done or not, and done
+  todos in `old_roadmap.md` there. The plans directory is derived from the TODOs section's
+  spec and plan links outside the layout of roadmap 2.0 (`roadmap.py`'s docstring has the
+  rule), `docs/plans/` without them; `path` prints it. A plan of 2.0 still in `docs/done/` or
+  in `plans/done/` beside the roadmap is finished until `fix` moves it and marks its link; a
+  spec or plan in a subdirectory of 2.0's layout goes to the same path under the plans
+  directory, the last one the TODOs section links there taking the rest of the directory
+  along. `state.py update`'s `planning files only` counts the roadmap, the plans directory,
+  `plans/` beside the roadmap and `docs/done/`. `[r]` lasts from auto-build's landing step 1
+  to `finish` (landing step 5), or to `mark back` from a sync or when the user gives the todo
+  up. The skills read `path`'s three lines, `todos`' JSON fields, the output lines of `mark` and
+  `finish` (auto-build) and of `fix` (fix-roadmap's report): changing one means changing the
+  skill that reads it.
 - **The todo's state format.** One `.build/state.json` per todo, in its worktree, `"version":
   2`, with `todo`, `roadmap`, `branch`, `base`, `plans`, `owner` (`null` once released without
   removing the worktree), `synced_at`, `ignored`, `steps`, `landed` (the merge commit of the
@@ -265,11 +276,11 @@ build's name:
   untracked ones included, skipping paths that neither exist nor are tracked, and prints
   `nothing to commit` with exit 0 when none did; `--base` refuses unless the main checkout has
   that branch checked out.
-- `update` prints ` planning files only` after `fast-forward <hash>` or `merged <hash>` when
-  all the merge brought in is the roadmap or files under `plans/` beside it or under
-  `docs/done/`; it then keeps `land_review` and `land_approved`, and auto-build verifies no
-  such merge. A merge whose conflicts are in planning files only keeps them too after
-  `--continue … planning files only`.
+- `update` prints ` planning files only` after `fast-forward <hash>` or `merged <hash>` when all
+  the merge brought in is the roadmap or files under its plans directory (it runs `roadmap.py
+  path`), under `plans/` beside it or under `docs/done/`; it then keeps `land_review` and
+  `land_approved`, and auto-build verifies no such merge. A merge whose conflicts are in
+  planning files only keeps them too after `--continue … planning files only`.
 - `land --plan <plan>` records the finished steps of that plan without `landed` (without
   `--plan`, of every plan) and the `land_fixes`, then sets `landed` on those steps and on the
   state and removes `land_review`, `land_fixes` and `land_approved`; `nothing to land` (the
@@ -293,21 +304,23 @@ build's name:
 `python3 "${CLAUDE_SKILL_DIR}/../auto-build/roadmap.py"` by the other skills) works from any
 directory of the repository, worktrees included, always on the main checkout's roadmap
 (`--roadmap`, a leading `@` stripped, before or after the command name, in `finish` also after
-`--`; without it the first of `ROADMAP.md`, `docs/ROADMAP.md`, `roadmap.md` and
-`docs/roadmap.md` that exists). `path` prints that roadmap's path and the done roadmap's, also
-without a TODOs section, and is how every skill finds the roadmap (passing the user's argument
-or the one the project's CLAUDE.md names as `--roadmap`); `todos` doesn't say which one it
-read. `todos` is read-only JSON. `mark`, `finish` and `fix` take the land lock, refuse while a
-merge, rebase or cherry-pick is in progress in the main checkout (and, with `--base`, while
-another branch is checked out there), and commit exactly the files they changed: the roadmap
-whole, the user's uncommitted lines in it included, and nothing else of the user's. `finish`
-and `fix` fix the links to every file they move or rename, in the main checkout, but only in
-files without uncommitted changes (`not relinked <file> (uncommitted changes)` for the others;
-they name no file whose links they fixed), and never change the roadmap outside its TODOs
-section. `fix` renames the files in `plans/work/` of open todos to their current number, except
-those a build uses (`not renamed`), and reports `renamed`, `removed heading` and `left <n>
-unlinked files in <dir>` besides `done`, `moved`, `relinked`, `renumbered` and `numbered`. Exit
-1 is any error, with nothing changed; `fix --dry-run` changes nothing.
+`--`; without it `docs/roadmap.md`). `path` prints that roadmap's path, its plans directory's
+(`.` for the root) and the done roadmap's, one per line, also without a TODOs section, and is
+how every skill finds the roadmap (passing the user's argument or the one the project's
+CLAUDE.md names as `--roadmap`); `todos` doesn't say which one it read. `todos` is read-only
+JSON. `mark`, `finish` and `fix` take the land lock, refuse while a merge, rebase or cherry-pick
+is in progress in the main checkout (and, with `--base`, while another branch is checked out
+there), and commit exactly the files they changed: the roadmap whole, the user's uncommitted
+lines in it included, the done roadmap, and nothing else of the user's. `finish` moves no file:
+it makes the named plans' links `plan ✓` (`finished <plan>`). `fix` fixes the links to every
+file it moves or renames, in the main checkout, but only in files without uncommitted changes
+(`not relinked <file> (uncommitted changes)` for the others; it names no file whose links it
+fixed), and in the roadmap outside its TODOs section only those links. `fix` renames the files
+in the plans directory of open todos to their current number, and moves the specs and plans to
+it, except those of a todo a build uses (`not renamed`, `not moved`), and reports `renamed`,
+`merged`, `finished`, `removed heading` and `left <n> unlinked files in <dir>` besides `done`,
+`moved`, `relinked`, `renumbered` and `numbered`. Exit 1 is any error, with nothing changed;
+`fix --dry-run` changes nothing.
 
 `session_label.py` serves the `SessionStart`/`UserPromptSubmit` hooks (`title` mode, which sets
 the session title). It finds the main checkout from the hook's `cwd`, also inside a worktree,

@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.1.0 (2026-12-15)
+
+- New default paths. The roadmap is `docs/roadmap.md` unless the skill's argument or the
+  project's CLAUDE.md names another (no more search through `ROADMAP.md`, `docs/ROADMAP.md`
+  and `roadmap.md`). Specs and plans are in the plans directory, `docs/plans/` unless the spec
+  and plan links of the TODOs section lead elsewhere (the directory at or above them with an
+  `old_roadmap.md`, else the one most of them are in; without links, the directory of the
+  repository's only `old_roadmap.md`). The done roadmap is `old_roadmap.md` in the plans
+  directory. `roadmap.py path` prints the roadmap, the plans directory and the done roadmap,
+  one per line; `create-spec` writes into the plans directory, `create-plan` beside the spec.
+- Specs and plans no longer move when they are done. When a plan lands, `roadmap.py finish`
+  makes its link `[plan ✓](…)` (`finished <plan>`) and moves a todo with nothing left to build
+  to the done roadmap as `[x]`; a todo's current plan is its first plan whose link is not
+  `plan ✓`. `roadmap.py todos` lists the finished plans as `done_plans`.
+- `/roadmap:fix-roadmap` migrates: it moves every spec and plan the TODOs section or the done
+  roadmap links outside the plans directory, or in roadmap 2.0's `plans/work/`, `plans/done/`
+  or `docs/done/`, into the plans directory, renumbering open todos' files on the way, makes
+  `docs/done/<roadmap file name>` the done roadmap (or appends it to an existing one), marks
+  the links of plans that were in 2.0's archives `plan ✓`, and fixes the links to all of them:
+  in the roadmap, outside the TODOs section too, in the done roadmap, in the moved files and
+  in the repository's other files. It leaves the files of a todo whose build uses them
+  (`not moved`). Until it runs, a plan in `docs/done/` or `plans/done/` counts as finished.
+  Run it once after updating.
+- `state.py update` also counts files under the plans directory as planning files.
+
 ## 2.0.0 (2026-12-15)
 
 - Each todo is built on its own branch, `roadmap/<label>`, in its own git worktree under

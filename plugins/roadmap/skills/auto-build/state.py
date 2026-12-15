@@ -21,8 +21,7 @@ read-modify-write. Sessions share only the roadmap on the base branch in the mai
                                            none of them is a PLAN: it builds another todo, and
                                            when its branch exists without a worktree with
                                            commits not in the base (--take-over reuses it);
-                                           ROADMAP: a leading @ is dropped; default: the
-                                           first of ROADMAP.md, docs/ROADMAP.md, roadmap.md,
+                                           ROADMAP: a leading @ is dropped; default:
                                            docs/roadmap.md in the main checkout
   state.py adopt                           take back the todos of this process's earlier
                                            conversations
@@ -56,9 +55,9 @@ reads any todo's state, held or not. A step with `landed` is finished for good: 
 change nothing of it, and set `landed` nowhere. An update that brings new code into the
 branch (fast-forward, merged, --continue) removes land_review and land_approved from the
 todo's state. A fast-forward or merge (--continue too) that brought in planning files only,
-every changed file being the todo's roadmap, under the plans/ directory beside it or under
-docs/done/ at the repository root, keeps them and says ` planning files only` after its
-hash. Conflicts and --abort keep them. A commit takes only paths on disk or tracked; one that
+every changed file being the todo's roadmap or under its plans directory (`roadmap.py path`),
+the plans/ directory beside it or docs/done/ at the repository root (the layout of roadmap
+2.0), keeps them and says ` planning files only` after its hash. Conflicts and --abort keep them. A commit takes only paths on disk or tracked; one that
 fails puts the index entries of its files back as they were.
 
 Exit status: 0 done, 1 error or usage error (nothing changed), 2 a claim is refused, 3 a merge
@@ -88,8 +87,8 @@ LANDED = "landed"  # set by `land` only, on the state and on each step it landed
 LAND_MARKS = ("land_review", "land_approved")  # what new code in the branch makes void
 LAND_DONE = ("land_review", "land_fixes", "land_approved")  # what a landing uses up
 EXCLUDES = ("/.build/", "/.claude/worktrees/")
-ROADMAPS = ("ROADMAP.md", "docs/ROADMAP.md", "roadmap.md", "docs/roadmap.md")  # the default: the first there
-DONE_DIR = "docs/done"  # the archive of finished specs and plans, at the repository root
+ROADMAP = "docs/roadmap.md"  # the roadmap when none is named
+OLD_DONE_DIR = "docs/done"  # roadmap 2.0's archive of finished specs and plans and its done roadmap
 CLAIM_LOCK = "roadmap-claim.lock"  # claim, adopt, release: creating, taking, removing worktrees
 LAND_LOCK = "roadmap-land.lock"  # land and commit --main: commits in the main checkout
 
@@ -394,10 +393,10 @@ class Repo:
 
 def roadmap_path(root, given):
     """The roadmap's path from the repository root: given, without a leading @ (a typed file
-    mention); without one, the first of ROADMAPS in the main checkout root, else None."""
+    mention); without one, ROADMAP when the main checkout root has it, else None."""
     if given is not None:
         return given[1:] if given.startswith("@") else given
-    return next((p for p in ROADMAPS if os.path.isfile(os.path.join(root, p))), None)
+    return ROADMAP if os.path.isfile(os.path.join(root, ROADMAP)) else None
 
 
 def slug_of(todo):
@@ -562,14 +561,29 @@ def new_code(store):
             store.save(s)
 
 
+def plans_dir(cwd, roadmap):
+    """The roadmap's plans directory, as `roadmap.py path` prints it; None when it can't tell
+    or it is the repository root."""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "roadmap.py")
+    r = subprocess.run([sys.executable, script, "path", "--roadmap", roadmap], cwd=cwd,
+                       capture_output=True, text=True)
+    lines = r.stdout.splitlines()
+    return lines[1] if r.returncode == 0 and len(lines) == 3 and lines[1] != "." else None
+
+
 def planning_only(cwd, s, before):
     """Whether every file the branch's commits since `before` changed is a planning file: the
-    todo's roadmap, a file under the plans/ directory beside it, or under docs/done/ at the
-    repository root."""
-    roadmap = posixpath.normpath(s.get("roadmap") or "ROADMAP.md")
-    dirs = (posixpath.join(posixpath.dirname(roadmap), "plans", ""), DONE_DIR + "/")
+    todo's roadmap, a file under its plans directory, or under the plans/ directory beside the
+    roadmap or docs/done/ at the repository root (the layout of roadmap 2.0)."""
+    roadmap = posixpath.normpath(s.get("roadmap") or ROADMAP)
+    dirs = [posixpath.join(posixpath.dirname(roadmap), "plans", ""), OLD_DONE_DIR + "/"]
     out = git(cwd, "diff", "--name-only", "--no-renames", "-z", before, "HEAD").stdout
-    return all(f == roadmap or f.startswith(dirs) for f in out.split("\0") if f)
+    files = [f for f in out.split("\0") if f]
+    if all(f == roadmap or f.startswith(tuple(dirs)) for f in files):
+        return True
+    plans = plans_dir(cwd, roadmap)
+    return plans is not None and all(
+        f == roadmap or f.startswith((*dirs, plans + "/")) for f in files)
 
 
 def brought_in(store, s, before):
@@ -734,7 +748,7 @@ def cmd_claim(repo, me, args):
     branch = f"roadmap/{slug}"
     if args.roadmap is not None:
         args.roadmap = roadmap_path(repo.root, args.roadmap)
-    roadmap = roadmap_path(repo.root, args.roadmap) or ROADMAPS[0]
+    roadmap = roadmap_path(repo.root, args.roadmap) or ROADMAP
     with repo.lock(CLAIM_LOCK):
         exclude(repo)
         w = repo.worktree(branch)
@@ -1157,7 +1171,7 @@ def main():
     c = sub.add_parser("claim")
     c.add_argument("todo")
     c.add_argument("plans", nargs="+")
-    c.add_argument("--roadmap", help="default ROADMAP.md")
+    c.add_argument("--roadmap", help="default " + ROADMAP)
     c.add_argument("--take-over", action="store_true")
     sub.add_parser("adopt")
     c = sub.add_parser("release")

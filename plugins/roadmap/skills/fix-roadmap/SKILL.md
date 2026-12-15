@@ -1,6 +1,6 @@
 ---
 name: fix-roadmap
-description: Bring the roadmap into the layout the roadmap skills read. Moves done todos to the done roadmap in docs/done/ with their specs and plans, numbers the todos of the TODOs section in order and renames their files to match, and offers to restructure a roadmap that has no TODOs section.
+description: Bring the roadmap into the layout the roadmap skills read. Moves done todos to the done roadmap, moves every spec and plan the roadmap links into the plans directory (also out of roadmap 2.0's plans/work/ and docs/done/) and fixes the links to them, numbers the todos of the TODOs section in order and renames their files to match, and offers to restructure a roadmap that has no TODOs section.
 disable-model-invocation: true
 argument-hint: "[roadmap]"
 ---
@@ -8,9 +8,10 @@ argument-hint: "[roadmap]"
 `roadmap.py` stands for `python3 "${CLAUDE_SKILL_DIR}/../auto-build/roadmap.py"`. It works
 from any directory of the repository, always on the main checkout's roadmap. Find the roadmap
 with `roadmap.py path`, given `--roadmap` with the argument if there is one, else with the
-roadmap the project's CLAUDE.md names, if it names one: the first line it prints is the
-roadmap's path from the repository root, `<roadmap>` from then on; pass it to `roadmap.py` as
-`--roadmap <roadmap>`, right after the command name. If it exits 1, show what it said and stop.
+roadmap the project's CLAUDE.md names, if it names one: it prints the roadmap's path from
+the repository root, `<roadmap>` from then on, then the plans directory and the done roadmap,
+one per line; pass the roadmap to `roadmap.py` as `--roadmap <roadmap>`, right after the
+command name. If it exits 1, show what it said and stop.
 
 The roadmap lives in the main checkout. If the current directory is under `.claude/worktrees/`
 (a todo's worktree of /roadmap:auto-build), first leave it with the `ExitWorktree` tool and
@@ -25,18 +26,26 @@ list`, instead.
 - The section whose heading text is `TODOs` holds the todos, up to the next heading of the same
   or a higher level: one flat list, each todo a top-level list item `<n>. [<mark>] <title and
   links>`, with the indented lines below it; a mark in backticks counts too. The section
-  `Ideas` lists possible todos that no skill considers. Apart from "Restructuring", no skill
-  reads or changes anything outside the TODOs section.
+  `Ideas` lists possible todos that no skill considers. Apart from "Restructuring" and the
+  links to files that `fix` moves, no skill reads or changes anything outside the TODOs
+  section.
 - Marks: `[ ]` open, `[s]` specified, `[p]` planned, `[r]` in review, `[x]` done.
-- A link whose text is `spec` is a spec, one whose text is `plan` is a plan; other links are
-  neither.
-- The specs and plans of open todos are in `plans/work/` beside the roadmap, named after the
-  todo's number: `<n>[.<part>]-<slug>.md` and `<n>[.<part>]-<slug>-plan.md`.
-- Done todos are in the done roadmap, `docs/done/<roadmap file name>` at the repository root,
-  and their specs and plans in `docs/done/`. They keep their old form there: under the
-  headings they had, with their labels as written (`57.`, `F57.`; a done todo without one gets
-  the next number), their files with their names. `fix` moves the linked files of the old
-  archive, `plans/done/` beside the roadmap, there too.
+- A link whose text is `spec` is a spec, one whose text is `plan` is a plan, one whose text is
+  `plan ✓` is a finished plan; other links are neither.
+- Specs and plans are in the plans directory, the second line of `roadmap.py path`:
+  `docs/plans/`, unless the links of the TODOs section lead to another one. They are named
+  after the todo's number, `<n>[.<part>]-<slug>.md` and `<n>[.<part>]-<slug>-plan.md`, and
+  stay there when they are done.
+- Done todos are in the done roadmap, `old_roadmap.md` in the plans directory (the third line
+  of `roadmap.py path`). They keep their old form there: under the headings they had, with
+  their labels as written (`57.`, `F57.`; a done todo without one gets the next number), their
+  files with their names.
+- `fix` moves every spec and plan that the TODOs section or the done roadmap links into the
+  plans directory, and fixes the links to them: those of the layout of roadmap 2.0
+  (`plans/work/` and `plans/done/` beside the roadmap, `docs/done/`) and any other outside
+  the plans directory. Roadmap 2.0's done roadmap, `docs/done/<roadmap file name>`, becomes the
+  done roadmap, or joins its end when there is one already. A plan of roadmap 2.0 in
+  `docs/done/` or `plans/done/` was finished: its link becomes `plan ✓`.
 - The first todo of the TODOs section has one more than the highest number in the done roadmap
   (letters don't count; 1 when there is none), each following todo one more than the one above
   it.
@@ -56,11 +65,15 @@ list`, instead.
    - the commit it printed, and that `git revert <hash>` undoes it; after a restructure, that
      a `git revert` of the restructure's commit, after this one, undoes the restructure too;
    - the todos moved to the done roadmap (`done`), the sub-headings of the TODOs section it
-     removed (`removed heading`), the files moved (`moved`) and renamed (`renamed`), and the
-     links to missing files it only rewrote (`relinked`);
-   - the files it left alone: those a build still uses (`not renamed … (its build
-     roadmap/<slug> uses it)`), which a later run renames once that build is released; and
-     the directories with files no todo links (`left <n> unlinked files in <dir>`);
+     removed (`removed heading`), roadmap 2.0's done roadmap moved or merged into the done
+     roadmap (`moved`, `merged`), the files moved into the plans directory (`moved`) and
+     renamed (`renamed`), the plans it marked finished (`finished`), and the links to
+     missing files it only rewrote (`relinked`);
+   - the files it left alone: those of a todo whose build still uses them (`not moved …`,
+     `not renamed … (its build roadmap/<slug> uses it)`), which a later run moves and
+     renames once that build is released; and the directories of roadmap 2.0's layout with
+     files nothing links (`left <n> unlinked files in <dir>`), for the user to move or
+     delete;
    - the files whose links it did not fix because they have uncommitted changes (`not
      relinked <file> (uncommitted changes)`): their links to the moved and renamed files
      still name the old paths, for the user to fix;
@@ -93,7 +106,7 @@ list`, instead.
 2. Only an explicit yes approves it; without one, stop. Then write the roadmap as shown,
    changing nothing else, and commit it at once, on its own, so that `git revert` can undo it
    apart from the fix: `python3 "${CLAUDE_SKILL_DIR}/../auto-build/state.py" commit --main
-   --changed -m "roadmap: restructure for roadmap 2.0" -- <roadmap>`. It commits the whole
+   --changed -m "roadmap: restructure" -- <roadmap>`. It commits the whole
    roadmap file, with any lines the user had not committed, and prints the commit's hash:
    tell the user. If it exits 1, show what it said and stop. Then run the dry run again
    ("Fixing" step 1).

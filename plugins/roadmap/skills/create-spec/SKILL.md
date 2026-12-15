@@ -8,8 +8,9 @@ argument-hint: "[roadmap] [todo number | description of a new todo]"
 `roadmap.py` stands for `python3 "${CLAUDE_SKILL_DIR}/../auto-build/roadmap.py"`. Find the
 roadmap with `roadmap.py path`, given `--roadmap` with the first argument if it ends in `.md`,
 else with the roadmap the project's CLAUDE.md names, if it names one: it prints the roadmap's
-path from the repository root, `<roadmap>` from then on, and on its second line the done
-roadmap's. If it exits 1, show what it said and stop. Links in the roadmap are relative to its
+path from the repository root, `<roadmap>` from then on, on its second line the plans
+directory, `<plans>` from then on, and on its third the done roadmap's. If it exits 1, show
+what it said and stop. Links in the roadmap are relative to its
 directory. The rest of the arguments name the todo: a number, or a number with letters (`F58`,
 `f58`: the number counts), names the todo with that number; any other text describes a new
 todo; without them, the todo is the next open one.
@@ -91,11 +92,12 @@ the spec changes them.
 
 Show the spec and ask for approval. Only an explicit yes approves it: on "sounds good" or
 "whatever you think", ask what they would refine, or offer two concrete options. Once approved,
-write the spec to file under `plans/work/` beside the roadmap, named `<n>-<slug>.md`: `<n>` the
-todo's number without letters, `<slug>` a few words of its title in lower case joined by `-`,
-such as `58-csv-export.md`. Several specs of one todo are its parts, `<n>.<part>-<slug>.md`,
-numbered from 1 (`58.1-csv-reader.md`, `58.2-csv-writer.md`); a todo that has a spec already
-gives the next one the part after the highest it has, 2 after an unnumbered one.
+write the spec to file in `<plans>`, named `<n>-<slug>.md`: `<n>` the todo's number without
+letters, `<slug>` a few words of its title in lower case joined by `-`, such as
+`58-csv-export.md`. Several specs of one todo are its parts, `<n>.<part>-<slug>.md`, numbered
+from 1 (`58.1-csv-reader.md`, `58.2-csv-writer.md`); a todo that has a spec already gives the
+next one the part after the highest it has, 2 after an unnumbered one. Specs stay in
+`<plans>` when they are done.
 
 In the same turn, add the link `[spec](<path relative to the roadmap's directory>)` to the
 todo's lines, beside its other links, and mark it `[s]` in the roadmap, in backticks if its mark

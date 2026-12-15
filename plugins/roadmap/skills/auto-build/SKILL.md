@@ -1,6 +1,6 @@
 ---
 name: auto-build
-description: Build the roadmap's planned todos, one plan after another. Each todo is built on its own branch in its own git worktree; when every step of a plan is done, the todo is marked [r] while the plan's final review runs, and the plan's work is merged into the base branch once Claude Code's built-in code review has nothing left to fix; the plan and its finished spec then move to docs/done/, and a todo with nothing left to build moves to the done roadmap there. Each task goes to a fresh task-builder subagent, up to three at once where the plan's dependencies allow. At every checkpoint a reviewer compares the work with the spec and clear-cut findings are fixed automatically; a checkpoint whose objectives are all automated checks is approved automatically once they pass and the review leaves nothing, the build stops at every other checkpoint until the user approves, resumes from the todo's .build/state.json, and picks up changes to the roadmap and its plans. Several sessions can build at once, each on the todos it claims.
+description: Build the roadmap's planned todos, one plan after another. Each todo is built on its own branch in its own git worktree; when every step of a plan is done, the todo is marked [r] while the plan's final review runs, and the plan's work is merged into the base branch once Claude Code's built-in code review has nothing left to fix; the plan's link then reads `plan ✓` (specs and plans stay where they are), and a todo with nothing left to build moves to the done roadmap. Each task goes to a fresh task-builder subagent, up to three at once where the plan's dependencies allow. At every checkpoint a reviewer compares the work with the spec and clear-cut findings are fixed automatically; a checkpoint whose objectives are all automated checks is approved automatically once they pass and the review leaves nothing, the build stops at every other checkpoint until the user approves, resumes from the todo's .build/state.json, and picks up changes to the roadmap and its plans. Several sessions can build at once, each on the todos it claims.
 disable-model-invocation: true
 argument-hint: "[roadmap file] [todos to build, such as 57 58]"
 ---
@@ -41,17 +41,17 @@ Each todo has its own state, `.build/state.json` in the todo's worktree:
 {
   "version": 2,
   "todo": "57",
-  "roadmap": "ROADMAP.md",
+  "roadmap": "docs/roadmap.md",
   "branch": "roadmap/57",
   "base": "main",
-  "plans": ["plans/work/57-plan.md"],
+  "plans": ["docs/plans/57-plan.md"],
   "owner": {"session": "<session id>", "pid": 6, "start": 1234, "host": "<host>",
             "since": "<ISO time>"},
   "created_at": "<ISO time>",
   "synced_at": null,
   "ignored": [],
   "steps": [
-    {"id": "57-01", "kind": "task", "plan_file": "plans/work/57-plan.md",
+    {"id": "57-01", "kind": "task", "plan_file": "docs/plans/57-plan.md",
      "title": "...", "heading": "Task 1: ...", "after": [], "status": "pending"}
   ]
 }
@@ -179,19 +179,18 @@ worktrees"). This skill reads it through `roadmap.py todos` and changes it only 
   finished ("Landing a plan" step 5), and goes then, when a sync gives the plan steps to
   build again (step 2.5), or when the user gives the todo up (see "Sessions and claims").
 - A link in a todo's lines whose text is `spec` is a spec, one whose text is `plan` is a
-  plan; other links, also to files under `plans/`, are neither. A plan's spec is the last
-  spec link before it, if any; a spec is planned when a plan link follows it before the
-  next spec link.
-- Specs and plans being worked on are in `plans/work/` beside the roadmap, named after the
-  todo's number, such as `57-csv-export.md` and `57-csv-export-plan.md`;
-  /roadmap:fix-roadmap renames them when the number changes, but not while the todo has a
-  build. When a plan lands, it moves to `docs/done/` at the repository root, and so does
-  its spec once all the spec's plans are there. A spec or plan in a subdirectory of
-  `plans/work/` goes to the same path under `docs/done/` (`plans/work/9-big/9.1-plan.md` to
-  `docs/done/9-big/9.1-plan.md`); the last of the specs and plans that the TODOs section
-  links in its top subdirectory takes the rest of that directory along. A todo whose specs
-  are all planned and whose plans are all in `docs/done/` is done: its lines leave the TODOs
-  section for the end of the done roadmap, `docs/done/<roadmap file name>`, marked `[x]`.
+  plan, and one whose text is `plan ✓` is a finished plan; other links, also to files in the
+  plans directory, are neither. A plan's spec is the last spec link before it, if any; a
+  spec is planned when a plan link, finished or not, follows it before the next spec link.
+- Specs and plans are in the plans directory, which `roadmap.py path` names (`docs/plans/`
+  unless the roadmap's links lead elsewhere), named after the todo's number, such as
+  `57-csv-export.md` and `57-csv-export-plan.md`, and they stay there: /roadmap:fix-roadmap
+  renames them when the number changes, but not while the todo has a build. When a plan
+  lands, `roadmap.py finish` makes its link `plan ✓`. A plan of roadmap 2.0 in `docs/done/`,
+  or in `plans/done/` beside the roadmap, is finished too, until /roadmap:fix-roadmap moves
+  it into the plans directory and makes its link `plan ✓`. A todo whose specs are all planned
+  and whose plans are all finished is done: its lines leave the TODOs section for the end of
+  the done roadmap, `old_roadmap.md` in the plans directory, marked `[x]`.
 
 `roadmap.py` stands for `python3 "${CLAUDE_SKILL_DIR}/roadmap.py"`; pass it `--roadmap
 <roadmap>` every time once `roadmap.py path` has found it (step 1), right after the command
@@ -206,13 +205,14 @@ the TODOs section. Exit status 1 is an error or a refusal, with nothing changed 
 on stderr.
 
 - `roadmap.py path`: prints the roadmap's path from the repository root on its first line
-  (the one `--roadmap` names, a leading `@` dropped; without it the first of `ROADMAP.md`,
-  `docs/ROADMAP.md`, `roadmap.md` and `docs/roadmap.md` that exists) and the done roadmap's
-  on its second. Read-only; it works also without a TODOs section.
+  (the one `--roadmap` names, a leading `@` dropped; without it `docs/roadmap.md`), the plans
+  directory's on its second and the done roadmap's on its third. Read-only; it works also
+  without a TODOs section.
 - `roadmap.py todos`: the todos of the TODOs section in line order, as JSON, each with its
   `label` (`null` with a `problem`), `number` (as written, `null` without one), `mark`,
   `line` (its line number), `title`, `specs` and `plans` (paths from the repository root,
-  as `plan_file` has them) and `problem` (`null`, `unnumbered` or `duplicate`). Read-only.
+  as `plan_file` has them; `plans` finished or not), `done_plans` (the finished ones of
+  `plans`) and `problem` (`null`, `unnumbered` or `duplicate`). Read-only.
 - `roadmap.py mark <plan> r --base <base>`: marks `[r]` the todo whose lines link the plan.
   `roadmap.py mark <plan> back --base <base>`: gives it back `[p]` when every spec it links
   is planned, else `[s]`. Each commits the roadmap and prints `marked <label> [<mark>]` and
@@ -323,8 +323,9 @@ What landed on the base reaches a todo's branch through `state.py update <todo>`
 subagent of this session runs. It merges the base into the branch, in the todo's worktree, and
 prints `up to date`, `fast-forward <hash>` (the branch had no commits of its own) or `merged
 <hash>`, the last two followed by `planning files only` when all the merge brought in is the
-roadmap, files under the `plans/` directory beside it and files under `docs/done/`, such as
-what "Committing the planning files" and `roadmap.py` commit on the base. On conflicts it
+roadmap and files under its plans directory, or under the `plans/` directory beside it or
+under `docs/done/` (the layout of roadmap 2.0), such as what "Committing the planning files"
+and `roadmap.py` commit on the base. On conflicts it
 prints `conflicts:` and the files, leaves the merge in progress and exits with status 3.
 `state.py update <todo> --continue -- <files>` stages these files and finishes the merge; it
 refuses while conflicts or conflict markers remain. `state.py update <todo> --abort` gives the
@@ -360,16 +361,16 @@ refuses while the session is inside the worktree it removes.
 
 A todo's worktree has only what is committed: a spec or plan that /roadmap:create-spec or
 /roadmap:create-plan wrote in the main checkout, and nobody committed, is not there, and
-`update` can't bring it in. So before you claim a todo this session doesn't hold, and
-before you run `update` to bring in a plan its worktree lacks, commit the roadmap and every
-spec and plan the todo links (`roadmap.py todos`) outside `docs/done/`, those of them that
-changed, on the base: `state.py commit --main --changed --base <base> -- <roadmap> <files>`
-with a message such as `<label>: spec and plan`. `<base>` is the todo's base when it has a
-build (`state.py show`); before claiming a todo that has none, leave `--base <base>` out:
-the claim branches from the branch checked out in the main checkout. `nothing to commit`
-means the worktree can get them already. Exit status 1, such as when the main checkout has
-another branch than the todo's base checked out: stop (see "Stopping") and tell the user
-what it said. An `update` that brings in nothing else prints `planning files only`.
+`update` can't bring it in. So before you claim a todo this session doesn't hold, and before you
+run `update` to bring in a plan its worktree lacks, commit the roadmap and every spec and plan
+the todo links (`roadmap.py todos`), those of them that changed, on the base: `state.py commit
+--main --changed --base <base> -- <roadmap> <files>` with a message such as `<label>: spec and
+plan`. `<base>` is the todo's base when it has a build (`state.py show`); before claiming a todo
+that has none, leave `--base <base>` out: the claim branches from the branch checked out in the
+main checkout. `nothing to commit` means the worktree can get them already. Exit status 1, such
+as when the main checkout has another branch than the todo's base checked out: stop (see
+"Stopping") and tell the user what it said. An `update` that brings in nothing else prints
+`planning files only`.
 
 This commits the whole roadmap file as it is in the main checkout, other lines the user
 changed and didn't commit included, as `roadmap.py` does. The user's changes to other files
@@ -402,9 +403,8 @@ keeps.
 
 - Skip an `[x]` todo and don't read its plans.
 - Of any other todo, `[r]` included, take every plan it links, in the order it links them,
-  except the finished ones: those in `docs/done/` and in the `plans/done/` beside the
-  roadmap (the archive before roadmap 2.0, until /roadmap:fix-roadmap moves it). These are
-  the plans its build takes. A `[p]` todo has a plan for each of its specs; an `[s]` todo
+  except the finished ones, its `done_plans` in `roadmap.py todos`. These are the plans its
+  build takes. A `[p]` todo has a plan for each of its specs; an `[s]` todo
   has plans for its first specs only, and those get built.
 - A spec is no plan: it gets no step.
 - A todo with no plan left to take has nothing to build.
@@ -426,10 +426,10 @@ A todo's plans are built one after another, each landing before the next one sta
 
 - A plan of the build is **left out** when the user took it out as a whole (an entry for
   it without `kind` and `title` in `ignored`), or when it has steps and every one is
-  "dropped". It is neither built nor landed nor finished, and stays in `plans/work/`.
+  "dropped". It is neither built nor landed nor finished, and its link stays `plan`.
 - **The todo's current plan** is the first plan its build takes that is not left out. It
   is the one built, landed and finished next (see "Landing a plan"); once `finish` has
-  moved it to `docs/done/`, the build no longer takes it and the next plan is current. A
+  made its link `plan ✓`, the build no longer takes it and the next plan is current. A
   plan the worktree doesn't have yet is current too when it comes first: it has no steps
   until `update` brings it in (step 2). A todo without a current plan has nothing left to
   build.
@@ -771,34 +771,27 @@ work. Its line in the roadmap is the todo whose plans share a file with the buil
    uncommitted changes there: stop (see "Stopping") and tell the user what it said; running
    /roadmap:auto-build again lands the plan. When `land` prints `nothing to land` (the base
    has the branch already), it sets `landed` the same way: go on with 5.
-5. If the line links plans its build takes that the build's `plans` lack, add them first:
-   `state.py claim <todo> --roadmap <roadmap> <the build's plans> <the plans its build takes>`,
-   the build's `plans` as `state.py get <todo> plans` prints them. Once `finish` has moved the
-   current plan, only these match the build with its line (see "Sessions and claims"), also
-   after a /clear before 6. Then finish the plan, from the worktree where the session is:
-   `roadmap.py finish <the plan> --base <base> -- <the plan>`, the current plan, which the line
-   still links (a plan that `finish` moved is no longer current). In one commit in the main
-   checkout it moves the plan to `docs/done/`, and its spec once all the spec's plans are there
-   (`moved <old> -> <new>`, for a directory `moved <old>/ -> <new>/`); fixes the links to them
-   in the roadmap's TODOs section and in the main checkout's other files, without naming those
-   files; and then moves the todo's lines to the done roadmap marked `[x]` if the todo is done
-   (`done <label>`), or else gives it `[s]` or `[p]` back (`marked <label> [<mark>]`): `[s]`
-   still has specs without a plan, and `[p]` still has plans to build. With nothing to change
-   it prints only `unchanged <label> [<mark>]` and commits nothing. A link to a file that is
-   missing is only rewritten (`relinked <old> -> <new> (no such file)`). A file with
-   uncommitted changes keeps its links (`not relinked <file> (uncommitted changes)`): name
-   those files to the user, who fixes their links.
+5. Finish the plan, from the worktree where the session is: `roadmap.py finish <the plan>
+   --base <base> -- <the plan>`, the current plan. In one commit in the main checkout it makes
+   the plan's link `plan ✓` (`finished <plan>`), and then moves the todo's lines to the done
+   roadmap marked `[x]` if the todo is done (`done <label>`), or else gives it `[s]` or `[p]`
+   back (`marked <label> [<mark>]`): `[s]` still has specs without a plan, and `[p]` still has
+   plans to build. With nothing to change it prints only `unchanged <label> [<mark>]` and
+   commits nothing. The plan and its spec stay where they are, so the line, as long as it is
+   in the TODOs section, still matches the build (see "Sessions and claims"), also after a
+   /clear before 6.
    - Exit status 1: stop (see "Stopping") and tell the user what it said; running
      /roadmap:auto-build again finishes the plan, since its steps have landed.
 6. Read the line again in `roadmap.py todos`: the todo with the label `finish` printed. If it
    still has a current plan, the todo goes on in this worktree: commit the todo's planning
    files (see "Committing the planning files"), run `state.py update <todo>`, which brings in
-   the commits of the landing as planning files only, and add the plans the line links now as
-   in 5: `state.py claim <todo> --roadmap <roadmap> <the build's plans> <the plans its build
-   takes>`. Then sync the todo (step 2) and go back to "Work through the steps".
+   the commits of the landing as planning files only, and add the plans the line links that
+   the build's `plans` lack: `state.py claim <todo> --roadmap <roadmap> <the build's plans>
+   <the plans its build takes>`, the build's `plans` as `state.py get <todo> plans` prints
+   them. Then sync the todo (step 2) and go back to "Work through the steps".
    Otherwise:
-   - If the user took plans of the line out as a whole, tell them that these stay in
-     `plans/work/`, that the todo stays unfinished, and that a later run builds them again
+   - If the user took plans of the line out as a whole, tell them that their links stay
+     `plan`, that the todo stays unfinished, and that a later run builds them again
      unless they remove their links from the roadmap or mark the todo `[x]` themselves: the
      todo's state, with its `ignored`, goes away with the worktree.
    - Leave the worktree with the `ExitWorktree` tool and `action: "keep"`, which returns

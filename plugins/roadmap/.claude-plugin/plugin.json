@@ -1,7 +1,7 @@
 {
   "name": "roadmap",
-  "version": "2.0.0",
-  "description": "Roadmap-driven development: write the next spec and plan from a roadmap, then build each todo on its own branch and worktree with fresh task-builder subagents, one plan after another, several sessions at once, review the work against the spec and with code review, fix clear-cut findings automatically, land each finished plan, and stop only where a human must decide; keep the roadmap one numbered list and its done todos archived in docs/done/.",
+  "version": "2.1.0",
+  "description": "Roadmap-driven development: write the next spec and plan from a roadmap, then build each todo on its own branch and worktree with fresh task-builder subagents, one plan after another, several sessions at once, review the work against the spec and with code review, fix clear-cut findings automatically, land each finished plan, and stop only where a human must decide; keep the roadmap one numbered list, its specs and plans in one plans directory, and its done todos in the old roadmap there.",
   "author": {
     "name": "Daniel Volk"
   },
