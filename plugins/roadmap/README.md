@@ -3,39 +3,183 @@
 Roadmap-driven development for Claude Code. A roadmap file lists todos; each todo gets a
 spec, then a plan of tasks and checkpoints, and the build runs every task in a fresh
 subagent, up to three at once where the plan allows, stopping at the checkpoints that need
-a human. Several sessions can build the same repository at once, each on the todos it
-claims.
+a human. The work is reviewed at every checkpoint and before it lands, and clear-cut findings
+are fixed without asking. Each todo is built on its own branch in its own git worktree, one
+plan after another, and each finished plan is merged into the base branch. Several sessions
+can build the same repository at once, each on the todos it claims.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `/roadmap:create-spec [roadmap]` | Interviews you about the next open todo (`[ ]`), writes its spec under `plans/work/` beside the roadmap, links it and marks the todo `[s]`. |
-| `/roadmap:create-plan [roadmap]` | Breaks the next unplanned spec of an `[s]` todo into tasks and checkpoints, writes the plan under `plans/work/`, links it and marks the todo `[p]` once every spec has a plan. |
-| `/roadmap:auto-build [roadmap] [todos…]` | Builds the planned todos: claims a todo, delegates each task to `roadmap:task-builder`, commits each result, approves checkpoints that are only automated checks, stops at the others for your review, and moves finished plans to `plans/done/`. |
+| `/roadmap:create-spec [roadmap] [todo number \| description]` | Interviews you about the next open todo (`[ ]`), the todo with that number, or a new todo it adds from your description, writes its spec under `plans/work/` beside the roadmap, links it and marks the todo `[s]`. |
+| `/roadmap:create-plan [roadmap] [todo number]` | Breaks the next unplanned spec of an `[s]` todo, or of the todo with that number, into tasks and checkpoints, writes the plan under `plans/work/`, links it and marks the todo `[p]` once every spec has a plan. |
+| `/roadmap:auto-build [roadmap] [todos…]` | Builds the planned todos: claims a todo (committing its spec and plan files and the roadmap on the base branch first), builds it on its own branch in a worktree under `.claude/worktrees/`, delegates each task to `roadmap:task-builder`, commits each result there, reviews the work at every checkpoint and fixes the clear-cut findings itself, approves checkpoints that are only automated checks, stops at the others and at findings that need your judgement, and when every step of a plan is done marks the todo `[r]`, has the plan's work code-reviewed, merges it into the base branch and moves the plan and its finished spec to `docs/done/`; then it goes on with the todo's next plan, and a todo with nothing left to build moves to the done roadmap. |
+| `/roadmap:fix-roadmap [roadmap]` | Brings the roadmap into the layout below, in one commit: moves `[x]` todos to the done roadmap and their specs and plans to `docs/done/`, moves the files the roadmap links in the old `plans/done/` there too, numbers the todos in order and renames their files in `plans/work/` to match. Offers to restructure a roadmap that has no `TODOs` section, and commits that on its own first. |
 
-The roadmap defaults to `ROADMAP.md`. Todo marks: `[ ]` open, `[s]` specified, `[p]`
-planned, `[x]` done.
+A todo number may carry letters, as in `F58` or `f58`: the number counts. A path argument may
+start with `@`.
+
+## The roadmap
+
+Without a path, the roadmap is the one your project's `CLAUDE.md` names, else the first of
+`ROADMAP.md`, `docs/ROADMAP.md`, `roadmap.md` and `docs/roadmap.md` that exists. The todos are
+the numbered items of its `TODOs` section, one flat list; its `Ideas` section, and everything
+else outside the TODOs section, is yours: no command reads or changes it.
+
+```markdown
+# Roadmap
+
+## TODOs
+
+57. [p] Export as CSV [spec](plans/work/57-csv-export.md) [plan](plans/work/57-csv-export-plan.md)
+58. [s] Import from CSV [spec](plans/work/58-csv-import.md)
+    Needs 57. Large files: see [the notes](docs/notes/import.md).
+59. [ ] Undo for bulk edits
+
+## Ideas
+
+- Sync with a spreadsheet service
+```
+
+- A todo is `<n>. [<mark>] <title and links>` and the indented lines below it; its number is
+  its label (`57`). Marks, also in backticks: `[ ]` open, `[s]` specified, `[p]` planned,
+  `[r]` in review (a plan's steps are done, its final code review is running or waiting for
+  you), `[x]` done.
+- A link whose text is `spec` is a spec, one whose text is `plan` is a plan, and plans the
+  spec before it. Other links are neither.
+- Specs and plans being worked on are in `plans/work/` beside the roadmap, named after the
+  todo's number: `57-csv-export.md`, its plan `57-csv-export-plan.md`, and parts such as
+  `59.1-shared-config.md` when a todo has several specs. When a plan lands, it moves to
+  `docs/done/` at the repository root, with its spec once all the spec's plans are there,
+  and a todo with nothing left to build moves from the TODOs section to the end of the done
+  roadmap, `docs/done/<roadmap file name>` (`docs/done/ROADMAP.md`, `docs/done/roadmap.md`),
+  marked `[x]`.
+- `/roadmap:fix-roadmap` numbers the todos: the first gets one more than the highest number in
+  the done roadmap (1 without one), each next one one more than the one above it, and their
+  files in `plans/work/` are renamed to match. Done todos keep their labels as written (`F57`
+  too), their headings and their file names. A todo without a number, or with one another todo
+  has too, is not built until `/roadmap:fix-roadmap` has numbered it. A roadmap whose todos are
+  in category sections (`## A. …`, `## B. …`) becomes one flat list: the done todos go to the
+  done roadmap under their old headings.
+- A todo's build (its branch, worktree and state) keeps the name it was claimed under, such
+  as `roadmap/57`, and its files keep theirs, when the todo is renumbered:
+  `/roadmap:auto-build` finds the build by the todo's plans. A todo that gets a number an
+  older build still uses is built as `57-2`.
+
+## How a todo is built
+
+`/roadmap:auto-build` builds each todo on its own branch, `roadmap/<label>`, in its own git
+worktree, `.claude/worktrees/roadmap-<label>` in the main checkout, `<label>` being the todo's
+number when it was claimed, branched from the branch checked out there (the base, usually
+`main`). The session works in that worktree, one todo at a time, and so do its
+task-builders; the todo's build state is the worktree's `.build/state.json`. Both `.build/`
+and `.claude/worktrees/` go into the repository's `info/exclude`, so `git status` doesn't
+show them; tools that don't read that file need them in the project's `.gitignore`.
+
+A worktree has only committed files. So when the build claims a todo, it first commits the
+todo's spec and plan files on the base, together with the roadmap file as it is in the main
+checkout, your uncommitted changes to other roadmap lines included; it does the same when a
+plan written later has to reach the todo's worktree.
+
+A todo's plans are built one after another, in the order the todo links them. When it enters
+a todo, and again before a plan lands, the build merges the base into the todo's branch, so
+the todo builds on what landed meanwhile. When both sides changed, a task-builder resolves any
+conflicts and checks that the merged code still builds and passes its tests. When every step
+of a plan is done, the todo is marked `[r]` and the plan's work reviewed (see "How the work is
+reviewed"); then the branch is merged into the base with a merge commit that lists the plan's
+steps, the plan and its finished spec move to `docs/done/`, and the todo gets `[s]` or `[p]`
+back, or, with nothing left to build, moves to the done roadmap as `[x]`. The build goes on
+with the todo's next plan in the same worktree; after the last one, the worktree and the
+branch are removed, the build directories in it with it. The build commits each change it
+makes to the roadmap on the base: the whole file, your uncommitted lines in it included.
+
+The roadmap is only read and changed in the main checkout; `/roadmap:create-spec`,
+`/roadmap:create-plan` and `/roadmap:fix-roadmap` leave a worktree first, or write the
+roadmap, specs and plans in the main checkout when started inside one. To change the plan of a
+todo under build, change it in its worktree: the build tells you the path when it claims the
+todo. Sessions share only the roadmap on the base branch, git and two lock files in the
+repository's git directory. Start `/roadmap:auto-build` from the main checkout: the session
+returns there after each todo. Sessions in containers and on the host can share one working
+tree when they see it at the same absolute path, or with git 2.48 or later and relative
+worktree paths (INSTALL.md "Hosts and containers").
+
+A new worktree has only the tracked files: no build directories, no untracked config such
+as `.env`, no installed dependencies. So the first build of each todo starts cold. Put the
+setup a fresh checkout needs (installing dependencies, creating config) into the project's
+`CLAUDE.md`, which the task-builders follow. Their build directories stay in the worktree
+until it is removed, which happens only when nothing untracked is left there: let the
+project's `.gitignore` ignore them.
+
+## How the work is reviewed
+
+The review is mostly automatic: findings that are clear-cut are fixed without asking, and you
+see only what needs a judgement. It looks at the work twice.
+
+- At every checkpoint, automatic ones too, `roadmap:checkpoint-reviewer` compares the work
+  since the previous checkpoint with the spec and the plan, and at a plan's last checkpoint
+  with the whole spec. It catches the wrong work before later tasks build on it. Each
+  finding is tagged `[fix]` (a criterion missing, something the spec excludes, a
+  contradicted design decision, a test that could not fail) or `[ask]` (behavior nobody
+  asked for, a spec that looks wrong, anything unsure). A task-builder fixes the `[fix]`
+  findings, up to two rounds, and the review runs again after each. A checkpoint of
+  automated checks is approved without you once nothing is left; any other checkpoint, or
+  one with findings left, stops for you with the automatic fixes made and the findings left.
+  A plan whose last step is no checkpoint never has its work compared with the whole spec:
+  the build says so when it shows the plan's steps and when the plan lands.
+  `/roadmap:create-plan` ends every plan with a checkpoint.
+- Before a plan lands, Claude Code's built-in `code-review` skill reviews the plan's work on
+  the todo's branch for bugs the change introduces. Its findings are fixed the same way, up to
+  two rounds. With nothing left, the plan lands without asking; otherwise the build stops
+  before landing and shows you the findings, and you say "land it" or ask for changes. "Land
+  it" holds, also across `/clear`, until the branch or the plan's steps change. The merge
+  commit lists these fixes after the steps.
+
+A task-builder that gets findings of an automatic review treats them as claims: it
+reproduces each one first, fixes only what reproduces and names the rest, with the reason.
+
+The code review needs Claude Code's bundled skills: with `disableBundledSkills` on, the
+build says so and lands each plan without it. A skill of your own named `code-review` in
+`~/.claude/skills` or `.claude/skills` would take its place.
 
 ## Parts
 
-- `skills/auto-build/`: the build coordinator and `state.py`, the helper that keeps the
-  build state in `.build/state.json` at the repository root (locked read-modify-write,
-  claims per session, commits one session at a time).
+- `skills/auto-build/`: the build coordinator; `state.py`, the helper that creates each
+  todo's branch and worktree, keeps its build state in the worktree's `.build/state.json`
+  (locked read-modify-write, one owner per todo), commits, merges the base into a todo and
+  lands it; and `roadmap.py`, which lists the roadmap's todos and marks, finishes and numbers
+  them, moving and renaming their files, each change in one commit.
 - `skills/create-spec/`, `skills/create-plan/`: writing the specs and plans.
-- `agents/task-builder.md`: the subagent that implements one task or verifies one
-  checkpoint and reports `STATUS`, `SUMMARY`, `NOTES` and `FILES`.
+- `skills/fix-roadmap/`: bringing the roadmap into its layout.
+- `agents/task-builder.md`: the subagent that implements one task, verifies one
+  checkpoint or verifies one merge of the base, in the todo's worktree, and reports
+  `STATUS`, `SUMMARY`, `NOTES` and `FILES`. It can't invoke skills or start subagents.
+- `agents/checkpoint-reviewer.md`: the read-only subagent that, at every checkpoint,
+  compares the work since the previous checkpoint with the spec and the plan, and lists what
+  is missing, what nobody asked for and what looks wrong, each finding tagged `[fix]` or
+  `[ask]` and numbered so you can name the findings to fix.
 - `hooks/hooks.json` and `scripts/session_label.py`: on session start and on every
-  prompt, a session that holds a claim gets a title such as
-  `myrepo build F58 · f58t-02 Poll and slot`. Sessions without a claim are left alone.
+  prompt, a session that holds a todo gets a title such as
+  `myrepo build 58 · 58-02 Poll and slot`, or `58 · starting` and `58 · landing`. Sessions
+  that hold none are left alone.
 
 ## Requirements
 
-- Claude Code with plugin support (tested with 2.1.330), `python3` and `git`.
-- The `agent-skills` plugin from the `addy-agent-skills` marketplace
-  (`addyosmani/agent-skills`): the skills use its `interview-me`,
-  `planning-and-task-breakdown`, `incremental-implementation` and
-  `test-driven-development` skills. It is declared as a dependency.
+- Claude Code with plugin support (tested with 2.1.330), `python3`, and `git` 2.31 or later:
+  worktrees, and `git rev-parse --path-format`; 2.48 or later for relative worktree paths.
+- Claude Code's bundled skills turned on (the default) for the code review before landing:
+  the build uses the built-in `code-review` skill, never a plugin's.
+- For unattended runs, permission for the two scripts and the `code-review` skill (INSTALL.md
+  "Each project that builds").
+
+No other plugin: the interview, spec, planning, building and testing guidance is part of the
+skills and the agent.
+
+## Credits
+
+That guidance condenses and merges ideas from two MIT-licensed skill collections:
+[addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (Addy Osmani) and
+[mattpocock/skills](https://github.com/mattpocock/skills) (Matt Pocock).
 
 ## Install
 
@@ -44,5 +188,5 @@ claude plugin marketplace add ~/claude-plugins/roadmap-marketplace
 claude plugin install roadmap@roadmap-marketplace
 ```
 
-The full steps, moving from personal copies, updates and versioning: see
-`INSTALL.md` at the root of the marketplace.
+The full steps, updating an existing installation and releasing: see `INSTALL.md` at the
+root of the marketplace.

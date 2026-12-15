@@ -1,27 +1,31 @@
 ---
 name: auto-build
-description: Build the roadmap. Each task goes to a fresh task-builder subagent, up to three at once where the plan's dependencies allow; a checkpoint whose objectives are all automated checks is approved automatically once they pass, the build stops at every other checkpoint until the user approves, resumes from .build/state.json, and picks up changes to the roadmap and its plans. Several sessions can build at once, each on the todos it claims.
+description: Build the roadmap's planned todos, one plan after another. Each todo is built on its own branch in its own git worktree; when every step of a plan is done, the todo is marked [r] while the plan's final review runs, and the plan's work is merged into the base branch once Claude Code's built-in code review has nothing left to fix; the plan and its finished spec then move to docs/done/, and a todo with nothing left to build moves to the done roadmap there. Each task goes to a fresh task-builder subagent, up to three at once where the plan's dependencies allow. At every checkpoint a reviewer compares the work with the spec and clear-cut findings are fixed automatically; a checkpoint whose objectives are all automated checks is approved automatically once they pass and the review leaves nothing, the build stops at every other checkpoint until the user approves, resumes from the todo's .build/state.json, and picks up changes to the roadmap and its plans. Several sessions can build at once, each on the todos it claims.
 disable-model-invocation: true
-argument-hint: "[roadmap file, default ROADMAP.md] [todos to build, such as F57 F58]"
+argument-hint: "[roadmap file] [todos to build, such as 57 58]"
 ---
 
 # Build the roadmap
 
 You are the build coordinator. Never implement a task yourself: every task goes to a
 fresh `roadmap:task-builder` subagent, so each one starts with a clean context and the base
-prompt from this plugin's `agents/task-builder.md`. Your job is to pick the steps that are ready,
-delegate them, up to three at once, record the results, and stop at the checkpoints that
-need a human.
+prompt from this plugin's `agents/task-builder.md`. Your job is to pick the steps that are
+ready, delegate them, up to three at once, record the results, have the work of every
+checkpoint compared with the spec by a `roadmap:checkpoint-reviewer` and its clear-cut
+findings fixed, stop at the checkpoints that need a human or a judgement, and land each plan
+whose steps are all done once Claude Code's built-in `code-review` has reviewed its work.
+The user sees only what needs a judgement.
 
-Other sessions may run this skill at the same time, in the same working tree, each on
-todos of its own (see "Sessions and claims"). This session builds, syncs and changes only
-the steps of the todos it holds.
+Each todo is built on a branch of its own, in a git worktree of its own, one plan after
+another, and each plan's work is merged into the base branch when its steps are done (see
+"Branches and worktrees" and "Landing a plan"). Other sessions may run this skill at the
+same time on the same repository, each on todos of its own, in their own worktrees (see
+"Sessions and claims"). This session builds, syncs and changes only the todos it holds.
 
-`.build/state.json` is the single source of truth for the steps, their status and the
-claims. Read it through `state.py show` (see "The state helper") before you start steps
-and after each report, because earlier parts of this conversation may have been compacted
-and other sessions change it too. `build.py` reads the same format but takes no lock and
-knows no claims: the user runs it only while no session builds.
+A todo's `.build/state.json`, in its worktree, is the single source of truth for its steps,
+their status and its owner. Read the states through `state.py show` and `state.py get` (see
+"The state helper") before you start steps and after each report, because earlier parts of
+this conversation may have been compacted and another session may have taken a todo over.
 
 What a step asks for lives in the roadmap and the plans, not in the state: the state keeps
 no copy of a step's text. `task-builder` reads a task's text from the plan itself; you read
@@ -31,41 +35,70 @@ may have changed.
 
 ## The state
 
+Each todo has its own state, `.build/state.json` in the todo's worktree:
+
 ```json
 {
+  "version": 2,
+  "todo": "57",
   "roadmap": "ROADMAP.md",
+  "branch": "roadmap/57",
+  "base": "main",
+  "plans": ["plans/work/57-plan.md"],
+  "owner": {"session": "<session id>", "pid": 6, "start": 1234, "host": "<host>",
+            "since": "<ISO time>"},
   "created_at": "<ISO time>",
+  "synced_at": null,
   "ignored": [],
-  "claims": [
-    {"todo": "F57", "plans": ["plans/work/F57-plan.md"], "session": "<session id>",
-     "pid": 6, "start": 1234, "host": "<host>", "since": "<ISO time>",
-     "synced_at": "<ISO time>"}
-  ],
   "steps": [
-    {"id": "auth-01", "kind": "task", "plan_file": "plans/auth.md",
+    {"id": "57-01", "kind": "task", "plan_file": "plans/work/57-plan.md",
      "title": "...", "heading": "Task 1: ...", "after": [], "status": "pending"}
   ]
 }
 ```
 
+- `todo`: the build's name, the label the todo had when it was claimed (see "Sessions and
+  claims"); `branch` and `base`: see "Branches and worktrees".
+- `roadmap`, `plans` and `plan_file`: paths relative to the repository root, the same in the
+  main checkout and in the worktree. `plans` are the plans of the todo this build takes (see
+  "Reading the steps from the roadmap").
+- `owner`: the session that holds the todo (see "Sessions and claims"); `null` when the todo
+  was released and its worktree kept.
+- `synced_at`: when the last sync of the todo started reading the roadmap and its plans;
+  `null` before the first.
 - `title`: the task's or checkpoint's name, without "Task <n>:" or "Checkpoint <n>:".
 - `heading`: the text of the step's heading in the plan, without the leading `#`s; `null`
   for a step that stands for a whole plan.
 - `after`: the ids of the tasks a task waits for, read from its plan (see "Reading the
   dependencies"); `[]` when it waits for none. A checkpoint has none: "Which steps are
-  ready" orders it. A task without `after` waits for the step right before it, so a state
-  written by `build.py` builds in order.
+  ready" orders it. A task without `after` waits for the step right before it.
 - `status`: "pending", "running", "done", "blocked", "failed", "awaiting_review",
   "approved" or "dropped". A step is "dropped" when it left the roadmap or its plan before
   it was finished; it stays in the list for the record and is never built. Up to three
   steps of one session are "running" at once.
 - `ignored`: steps and plans the user took out of the list. Each entry has a `plan_file`,
   plus `kind` and `title` when it means one step only. The sync never adds them again.
-- `claims`: the todos sessions hold (see "Sessions and claims"); `synced_at` is when the
-  last sync of that todo started reading the roadmap and its plans.
 - A finished step also carries its `summary` and the `commit` that recorded it; a
-  checkpoint with fixes, its `fixes` list; a checkpoint approved without the user,
-  `"auto_approved": true`.
+  checkpoint with fixes, its `fixes` list, each `{"id", "feedback", "status", "summary",
+  "commit"}`, with `"auto": true` for a fix of the automatic review, the id being
+  `<checkpoint-id>-fix<n>`, n counting that checkpoint's fixes from 1; a checkpoint approved
+  without the user, `"auto_approved": true`. A reviewed checkpoint carries the `review` of
+  its last review (see "Checkpoint step"); the sync removes it from an open checkpoint when
+  a step before it in its plan is added or reopened (step 2).
+- `landed`: on a step, the merge commit of the `state.py land` that landed it; on the state,
+  the merge commit of its last `land` (see "Landing a plan"). Only `land` sets them. A step
+  with `landed` never changes again: `set` and `edit` refuse it.
+- `unverified_merge`: present only while a merge of the base into the todo waits for its
+  verification (see "Verifying a merge").
+- `land_review` and `land_fixes`: the result of the code review before a plan lands, and the
+  fixes it led to, each `{"id", "feedback", "status", "summary", "commit"}`, with
+  `"auto": true` for a fix of the review's findings, the id being `<todo>-<k>-fix<n>`, k the
+  plan's place in `plans` and n counting the fixes of that landing from 1; `land_approved`:
+  `true` once the user said to land the plan as it is (see "Reviewing a plan"). `state.py land`
+  removes all three. `state.py update` removes `land_review` and `land_approved` whenever it
+  changes the branch with more than planning files (see "Branches and worktrees"), and the sync
+  removes them when it adds or reopens a step of the todo's current plan (step 2): neither
+  covers what would land then.
 
 **A step's text** is every section of its plan whose heading text equals `heading`: the
 heading line and everything up to the next heading of the same or a higher level. A plan
@@ -74,70 +107,306 @@ take both, in plan order. For a step without `heading`, the text is the whole pl
 
 ## The state helper
 
-`state.py` stands for `python3 "${CLAUDE_SKILL_DIR}/state.py"`; it finds
-`.build/` at the repository root from any directory. Every change to the state goes through
-it: it reads, changes and writes the file in one go under a lock, so sessions never undo
-each other's changes. Never write `.build/state.json` yourself, and never save a copy of it
-you read earlier.
+`state.py` stands for `python3 "${CLAUDE_SKILL_DIR}/state.py"`; it finds the main checkout
+and every todo's worktree from any directory of the repository, so a command that names a
+todo acts on that todo's state and worktree wherever you run it. Every change to a state goes
+through it: it reads, changes and writes the file in one go under a lock. Never write a
+`.build/state.json` yourself, and never save a copy of one you read earlier.
 
-- `state.py show`: this session, every claim with its holder, the open steps of this
-  session's todos with what they wait for, the steps running elsewhere, and every open plan
-  with the todo that holds it (`--all` adds the finished steps). Read this, not the file.
-- `state.py set <id> key=text key:=json …`: set fields of one step, such as
-  `status=running` or `auto_approved:=true`.
-- `state.py edit <<'EOF' … EOF`: any other change, as Python run on the state `s`, with
-  `step(id)`, `steps(plan_file)`, `claim(todo)` (this session's claim), `me` and `now()`;
-  saved when it changed. Text from a report (a summary, the user's feedback) goes in this
-  way, in the quoted heredoc, never in a shell-quoted argument.
-- `state.py claim <todo> <plan_file>…`, `state.py adopt`, `state.py release <todo>`: see
-  "Sessions and claims".
-- `state.py commit -- <files> <<'EOF' <message> EOF`: `git add -A` and `git commit` of
-  exactly these files, one session at a time; prints the new commit. A moved or removed
-  file is named by its old and its new path, whether `git mv` staged it or not.
+- `state.py init`: puts `/.build/` and `/.claude/worktrees/` into the repository's
+  `info/exclude`, so they show in no `git status`. It refuses while a state of roadmap 1.x,
+  `.build/state.json` in the main checkout, still has open steps: that build is finished
+  with roadmap 1.x first, or the file is deleted.
+- `state.py show`: this session; every roadmap worktree with its todo, holder, since,
+  `synced_at`, base, path and `plans`, and its flags: `unverified merge <id>`, `land review
+  stored`, `land approved` and `awaiting review <ids>`; roadmap branches without a
+  worktree; then this session's todos with each plan's progress and their open steps with
+  what they wait for (`--all` adds the finished steps).
+- `state.py get <todo> [<key>]`: prints the todo's state as JSON; with a step id as key,
+  that step; with a top-level field, that field (`null` when the state has none).
+  Read-only; exit status 1 when the todo has no state. Read what `show` doesn't print with
+  it, such as a step's `heading`, `commit`, `review`, `fixes` or `landed`, or the state's
+  `landed`, `unverified_merge`, `land_review` or `land_fixes`: never read a
+  `.build/state.json` yourself.
+- `state.py set <todo> <id> key=text key:=json …`: set fields of one step of the todo, such
+  as `status=running` or `auto_approved:=true`.
+- `state.py edit <todo> <<'EOF' … EOF`: any other change, as Python run on the todo's state
+  `s`, with `step(id)`, `steps(plan_file)`, `me`, `now()` and `json`; saved when it changed.
+  Text from a report (a summary, the user's feedback) goes in this way, in the quoted
+  heredoc, never in a shell-quoted argument.
+- `state.py claim`, `state.py adopt`, `state.py release`: see "Sessions and claims".
+- `state.py update`, `state.py land`: see "Branches and worktrees" and "Landing a plan".
+- `state.py commit <todo> -- <files> <<'EOF' <message> EOF`: commits exactly these files in
+  the todo's worktree; prints the new commit. A moved or removed file is named by its old
+  and its new path, whether `git mv` staged it or not. A commit that fails leaves the index
+  as it was.
+- `state.py commit --main --changed --base <base> -- <files> <<'EOF' <message> EOF`: the
+  same in the main checkout, under the lock `land` takes, for the files that have changes,
+  untracked ones included; a path that neither exists nor is tracked is skipped. With none
+  changed it prints `nothing to commit` and exits with status 0. `--base <base>` refuses
+  unless the main checkout has `<base>` checked out. The user's changes to other files
+  there, staged or not, stay as they are; a file it names goes in whole, with whatever the
+  user changed in it and didn't commit, such as other lines of the roadmap. It runs git in
+  the main checkout itself, so it works from inside a worktree too (see "Branches and
+  worktrees").
 
-`set` and `edit` change only the steps of plans this session holds, never remove a step,
-and never touch another session's claim: anything else is refused with exit status 1 and
-nothing is saved.
+`set`, `edit`, `commit <todo>`, `update`, `land` and `release` work only on a todo this
+session holds; `commit --main` names no todo. `set` and `edit` refuse removing a step, a
+duplicate step id, any change to a step with `landed`, and any change to `version`, `todo`,
+`branch`, `base` and `owner`. Exit status: 0 done; 1 an error, a refusal or a wrong use of the
+command, with nothing changed; 2 a claim refused, and nothing else; 3 a merge is needed or has
+conflicts.
+
+## The roadmap
+
+The roadmap is a Markdown file named by its path from the repository root (which one: see
+step 1). It lives in the main checkout and is changed only there (see "Branches and
+worktrees"). This skill reads it through `roadmap.py todos` and changes it only through
+`roadmap.py`.
+
+- Its todos are the top-level list items of the section whose heading text is `TODOs`, up
+  to the next heading of the same or a higher level: each `<n>. [<mark>] <title and links>`
+  with the indented lines below it; a mark in backticks counts too. The section `Ideas`
+  lists possible todos: never read, build or change them, nor anything else outside the
+  TODOs section.
+- A todo's label is its number `<n>`, such as `57`. A todo without a number, or with a
+  number another todo has too, has a `problem` and its `label` is `null`: claim none and
+  land none, and tell the user in one line to run /roadmap:fix-roadmap, which numbers the
+  todos in order. Go by `problem`, and find a todo the user names by its `number`.
+- Its mark is `[ ]` open, `[s]` specified, `[p]` planned, `[r]` in review or `[x]` done.
+  `[r]` is set when a plan's final review starts ("Landing a plan" step 1), stays while
+  that review waits for the user, while its fixes run and until the landed plan is
+  finished ("Landing a plan" step 5), and goes then, when a sync gives the plan steps to
+  build again (step 2.5), or when the user gives the todo up (see "Sessions and claims").
+- A link in a todo's lines whose text is `spec` is a spec, one whose text is `plan` is a
+  plan; other links, also to files under `plans/`, are neither. A plan's spec is the last
+  spec link before it, if any; a spec is planned when a plan link follows it before the
+  next spec link.
+- Specs and plans being worked on are in `plans/work/` beside the roadmap, named after the
+  todo's number, such as `57-csv-export.md` and `57-csv-export-plan.md`;
+  /roadmap:fix-roadmap renames them when the number changes, but not while the todo has a
+  build. When a plan lands, it moves to `docs/done/` at the repository root, and so does
+  its spec once all the spec's plans are there. A spec or plan in a subdirectory of
+  `plans/work/` goes to the same path under `docs/done/` (`plans/work/9-big/9.1-plan.md` to
+  `docs/done/9-big/9.1-plan.md`); the last of the specs and plans that the TODOs section
+  links in its top subdirectory takes the rest of that directory along. A todo whose specs
+  are all planned and whose plans are all in `docs/done/` is done: its lines leave the TODOs
+  section for the end of the done roadmap, `docs/done/<roadmap file name>`, marked `[x]`.
+
+`roadmap.py` stands for `python3 "${CLAUDE_SKILL_DIR}/roadmap.py"`; pass it `--roadmap
+<roadmap>` every time once `roadmap.py path` has found it (step 1), right after the command
+name and before any `--`, such as `roadmap.py todos --roadmap <roadmap>` and `roadmap.py finish
+--roadmap <roadmap> <plan> --base <base> -- <plan>`. It works from any directory of the
+repository, worktrees included, always on the main checkout's roadmap. A command that changes
+something takes the lock `land` takes, refuses while a merge, rebase or cherry-pick is in
+progress in the main checkout and, with `--base <base>`, while the main checkout has another
+branch checked out, and commits exactly the files it changed: the roadmap goes in whole, with
+whatever the user changed in it and didn't commit. It changes nothing in the roadmap outside
+the TODOs section. Exit status 1 is an error or a refusal, with nothing changed and the reason
+on stderr.
+
+- `roadmap.py path`: prints the roadmap's path from the repository root on its first line
+  (the one `--roadmap` names, a leading `@` dropped; without it the first of `ROADMAP.md`,
+  `docs/ROADMAP.md`, `roadmap.md` and `docs/roadmap.md` that exists) and the done roadmap's
+  on its second. Read-only; it works also without a TODOs section.
+- `roadmap.py todos`: the todos of the TODOs section in line order, as JSON, each with its
+  `label` (`null` with a `problem`), `number` (as written, `null` without one), `mark`,
+  `line` (its line number), `title`, `specs` and `plans` (paths from the repository root,
+  as `plan_file` has them) and `problem` (`null`, `unnumbered` or `duplicate`). Read-only.
+- `roadmap.py mark <plan> r --base <base>`: marks `[r]` the todo whose lines link the plan.
+  `roadmap.py mark <plan> back --base <base>`: gives it back `[p]` when every spec it links
+  is planned, else `[s]`. Each commits the roadmap and prints `marked <label> [<mark>]` and
+  `committed <hash>`, or only `unchanged <label> [<mark>]`.
+- `roadmap.py finish`: see "Landing a plan" step 5.
 
 ## Sessions and claims
 
-A session holds a todo by a claim. `todo` is the label of its roadmap line: its number,
-with the letter of its section when sections have letters, as the plan names use it (such
-as `F57`). A renumbered roadmap changes the label, not the claim, which goes by its
-`plans`: the plans the todo's line links (see "Reading the steps from the roadmap"). A
-session claims a todo before it reads its plans' steps, and a plan is held by at most one
-session.
+A session holds a todo when it is the `owner` of the todo's build, which it becomes by claiming
+the todo. The build (the todo's state, branch and worktree) is named by the label the todo had
+when it was claimed (see "The roadmap"): the state's `todo`, which every `state.py` command
+takes as `<todo>`. When /roadmap:fix-roadmap renumbers the roadmap, the line's label changes
+and the build keeps its name, and so do the plan files the build uses. So a todo and its build
+are matched by their plans: the build's `plans` (`state.py show` lists them) share a file with
+the plans the todo's lines link, and that todo is the build's line. A todo that no build
+matches has no build yet. Use the build's name in `state.py` commands, and the line's current
+label in what you tell the user and in the landing subject. A session claims a todo before it
+reads its plans' steps, and a todo is held by at most one session.
 
-`state.py show` names each claim's holder:
+`state.py show` names each todo's holder:
 
-- `mine`: this conversation's.
+- `mine`: this conversation.
 - `live`: another running session on this machine. Never build its todos.
-- `foreign`: a session on another host (another container on the same tree), which the
-  helper can't check: treat it as live.
+- `foreign`: a session on another host (another container sharing the repository), which
+  the helper can't check: treat it as live. A container gets a new host name each time it
+  starts, so what a session held in it before shows as foreign afterwards: take it over
+  only on the user's word (see below).
 - `earlier`: an earlier conversation of this Claude process, before a /clear;
   `state.py adopt` takes it back.
 - `stale`: its process is gone; any session may claim the todo.
+- `free`: released with its worktree kept; any session may claim the todo.
 
-`state.py claim` refuses (exit status 2) a todo that a live or foreign claim holds, or one
-with a "running" step and no claim at all, which a build by an older version of this skill
-or by `build.py` may still be running. Tell the user who holds it, and claim again with
-`--take-over` only when they say so. Claiming a todo from a stale, earlier or taken-over
-claim, or one without a claim, sets its "running" steps to "pending"; whatever their
-subagents changed stays in the tree for the next one to find. A session that finds a claim
-of its own gone (taken over) starts, records and commits nothing more for that todo, and
-tells the user.
+The commands:
+
+- `state.py claim <todo> --roadmap <roadmap> <plan files>…`: for a todo without a branch,
+  creates its branch from the base, its worktree and a fresh state owned by this session
+  (see "Branches and worktrees"); for a branch without a worktree that has no commits the
+  base lacks, its worktree. For a todo this session holds, it adds the plans its `plans`
+  lack after them, so that each plan keeps its place there. Its last output line is
+  `worktree <absolute path>`. Claim a todo that has a build under the build's name, and one
+  without under its label.
+- `state.py adopt`: takes back every todo whose holder is `earlier` and prints
+  `adopted <todo> <absolute path of its worktree>` for each.
+- `state.py release <todo>`: refused while one of the todo's steps is "running", and,
+  without `--keep`, while the current directory is inside its worktree. It removes the
+  worktree and deletes the branch when the branch is in its base, every step of the todo
+  is "dropped" or has `landed`, and the worktree has no uncommitted changes and no
+  untracked files; otherwise, or with `--keep`, it keeps both, sets the owner to `null`
+  and says why. Then it prints `released <todo>`.
+
+`state.py claim` refuses (exit status 2) a name whose worktree builds a todo with other
+plans, printing `not claimed: roadmap/<slug> builds another todo (plans: …)`: that todo had
+the label when it was claimed. Claim the todo as `<label>-2` then, or `<label>-3` if that is
+refused the same way, and so on.
+
+`state.py claim` also refuses (exit status 2) a branch without a worktree that has commits
+its base lacks, printing `not claimed: the branch roadmap/<slug> exists without a worktree,
+<n> commits ahead of <base>`, such as a branch left after its worktree was removed by hand.
+Tell the user; claim again with `--take-over`, which builds on that branch, only when they
+say so, or let them delete the branch first.
+
+`state.py claim` also refuses (exit status 2) a todo whose holder is live or foreign. Tell
+the user who holds it, and claim again with `--take-over` only when they say so: the
+task-builders of a live session may still run in the worktree after the take-over and
+change files there. Claiming a todo whose holder is earlier, stale or free, or taking one
+over, keeps its branch, worktree and state, and sets its "running" steps to "pending";
+whatever their subagents changed stays in the worktree for the next one to find. A session
+that finds a todo of its own held by another session (taken over) starts, records and
+commits nothing more for it (`set`, `edit`, `commit` and `update` refuse for it anyway),
+leaves its worktree (`ExitWorktree` with `action: "keep"`) and tells the user.
+
+When the user wants a todo given up unfinished, wait until none of its steps runs and leave
+its worktree as above. If its line is `[r]`, `roadmap.py mark <a plan of its line> back
+--base <base>`; if that exits 1, tell the user what it said: the line keeps `[r]` until
+they change it. Then `state.py release <todo>`: work that has not landed keeps its branch
+and worktree, free for the next session that claims the todo; tell the user what it
+printed.
+
+## Branches and worktrees
+
+Each todo is built on its own branch, `roadmap/<slug>`, in its own worktree,
+`<root>/.claude/worktrees/roadmap-<slug>`:
+
+- `<root>` is the main checkout, the repository's main working tree: the first line of
+  `git worktree list`.
+- `<slug>` is the build's name with every character outside `[A-Za-z0-9._-]` replaced by
+  `-`.
+- The base is the branch checked out in the main checkout when the todo's worktree was made,
+  usually `main`; the state keeps it in `base`.
+- git records the worktree by its path: it works on another host only when that host
+  mounts the repository at the same absolute path, or when every host has git 2.48 or later
+  and `worktree.useRelativePaths` set.
+
+The session builds one todo at a time: the first, in roadmap order, of the todos it holds.
+It works in that todo's worktree (see "Entering a todo"), and so do its task-builders. Once
+the session is in a worktree, Claude Code refuses its and its subagents' Bash commands that
+run in the main checkout or point git at it (`git -C <root> …`, `cd <root> && …`) and
+their edits of files there. So never run git on the main checkout yourself: `state.py` and
+`roadmap.py` run git there themselves and work from the worktree. Reading the main
+checkout's files, such as with the Read tool or `find`, is not refused. The roadmap is read
+and changed only in the main checkout, at `<root>/<roadmap>`. A held todo's
+plans are read in its worktree, where the branch changes them (ticked boxes, `Note:`
+lines); the plans of a todo not claimed yet, in the main checkout. When a todo is claimed,
+tell the user its worktree path in one line: changes to the plan of a todo under build
+belong in its worktree.
+
+What landed on the base reaches a todo's branch through `state.py update <todo>`, run while no
+subagent of this session runs. It merges the base into the branch, in the todo's worktree, and
+prints `up to date`, `fast-forward <hash>` (the branch had no commits of its own) or `merged
+<hash>`, the last two followed by `planning files only` when all the merge brought in is the
+roadmap, files under the `plans/` directory beside it and files under `docs/done/`, such as
+what "Committing the planning files" and `roadmap.py` commit on the base. On conflicts it
+prints `conflicts:` and the files, leaves the merge in progress and exits with status 3.
+`state.py update <todo> --continue -- <files>` stages these files and finishes the merge; it
+refuses while conflicts or conflict markers remain. `state.py update <todo> --abort` gives the
+merge up. `up to date` and `fast-forward` need nothing more; conflicts need "Verifying a merge"
+before any step starts, and so does `merged` without `planning files only`. Whenever `update`
+changes the branch (fast-forward, merged, and `--continue` finishing a merge), it removes the
+state's `land_review` and `land_approved`, unless it printed `planning files only`: the code
+review still holds for such a merge; conflicts and `--abort` keep them. Exit status 3 with
+`conflicts:` and no file means a hook stopped the merge commit: stop (see "Stopping") and show
+the user what `update` wrote to stderr.
+
+`update` refuses while tracked files in the worktree have uncommitted changes. Steps that
+finished are committed, so these come from the user, such as a change to a plan, or from a step
+or fix that was blocked, failed or interrupted. Commit the changes to the todo's plans with
+`state.py commit <todo>` and run `update` again. If other files are still changed: when
+entering a todo, and in "Landing a plan" step 2 while the state has a `land_review` with
+findings (a fix of the code review was interrupted, see "Reviewing a plan" step 3), go on
+without the update, since the step or fix that runs again finds them; anywhere else, stop (see
+"Stopping") and show the user `git status --short` of the worktree: they commit or discard
+those changes.
+
+`update` also refuses while a merge is in progress in the worktree, such as one left by a
+conversation that ended between `update` and noting `unverified_merge`. Treat it as an
+unverified merge: note it and verify it (see "Verifying a merge"), with the files
+`git diff --name-only --diff-filter=U` lists in the worktree as its conflicts.
+
+A todo's plans go into its base one at a time, each when its steps are finished, through
+`state.py land` (see "Landing a plan"). Start the build from the main checkout:
+`ExitWorktree` returns the session to the directory it started in, and `state.py release`
+refuses while the session is inside the worktree it removes.
+
+### Committing the planning files
+
+A todo's worktree has only what is committed: a spec or plan that /roadmap:create-spec or
+/roadmap:create-plan wrote in the main checkout, and nobody committed, is not there, and
+`update` can't bring it in. So before you claim a todo this session doesn't hold, and
+before you run `update` to bring in a plan its worktree lacks, commit the roadmap and every
+spec and plan the todo links (`roadmap.py todos`) outside `docs/done/`, those of them that
+changed, on the base: `state.py commit --main --changed --base <base> -- <roadmap> <files>`
+with a message such as `<label>: spec and plan`. `<base>` is the todo's base when it has a
+build (`state.py show`); before claiming a todo that has none, leave `--base <base>` out:
+the claim branches from the branch checked out in the main checkout. `nothing to commit`
+means the worktree can get them already. Exit status 1, such as when the main checkout has
+another branch than the todo's base checked out: stop (see "Stopping") and tell the user
+what it said. An `update` that brings in nothing else prints `planning files only`.
+
+This commits the whole roadmap file as it is in the main checkout, other lines the user
+changed and didn't commit included, as `roadmap.py` does. The user's changes to other files
+stay as they are.
+
+### Entering a todo
+
+The session enters a todo when it starts to build it: at the start of a run, after /clear,
+and when it moves on to its next todo.
+
+1. The todo's worktree is the path that `state.py claim` printed last, that `state.py adopt`
+   printed after the todo, or that `state.py show` lists. Unless `pwd` is already inside it,
+   switch the session into it with the `EnterWorktree` tool and that `path`. This skill is
+   your instruction to use that tool here.
+2. Before anything else, while no subagent of this session runs: if `state.py show` flags
+   an unverified merge for the todo, verify that merge again (see "Verifying a merge"),
+   with the files `git diff --name-only --diff-filter=U` lists in the worktree as its
+   conflicts. Then `state.py update <todo>`. It brings in what landed on the base
+   meanwhile, earlier todos of this session included: that is why named todos claimed up
+   front still build on each other. Conflicts, and `merged` without `planning files only`,
+   need "Verifying a merge"; for a refusal because of uncommitted changes or a merge in
+   progress, see "Branches and worktrees".
 
 ## Reading the steps from the roadmap
 
-Read the roadmap, the todos of this session and their plan files, in roadmap order. Links
-in the roadmap are relative to its directory; `plan_file` is relative to the repository
-root. A todo's status is `[ ]` open, `[s]` specified, `[p]` planned or `[x]` done:
+Read the todos with `roadmap.py todos` (see "The roadmap"), and the plan files of this
+session's todos, in roadmap order: a held todo's plans in its worktree (see "Branches and
+worktrees"), at the paths from the repository root that `todos` prints and `plan_file`
+keeps.
 
 - Skip an `[x]` todo and don't read its plans.
-- Of any other todo, take every linked plan. A `[p]` todo has a plan for each of its specs;
-  an `[s]` todo has plans for its first specs only, and those get built.
-- A link labelled `spec` is no plan: it gets no step.
-- Skip a plan in a `done/` directory: a `[p]` todo may have finished some of its plans.
+- Of any other todo, `[r]` included, take every plan it links, in the order it links them,
+  except the finished ones: those in `docs/done/` and in the `plans/done/` beside the
+  roadmap (the archive before roadmap 2.0, until /roadmap:fix-roadmap moves it). These are
+  the plans its build takes. A `[p]` todo has a plan for each of its specs; an `[s]` todo
+  has plans for its first specs only, and those get built.
+- A spec is no plan: it gets no step.
 - A todo with no plan left to take has nothing to build.
 
 Read the plans you picked and list the steps:
@@ -145,12 +414,25 @@ Read the plans you picked and list the steps:
 - Each task a plan defines becomes one step of kind "task", in plan order.
 - A plan that defines no tasks becomes exactly one "task" step for the whole plan.
 - Each human-review checkpoint becomes a step of kind "checkpoint", where it appears.
-- `id`: short, unique and readable, such as "auth-03".
+- `id`: short, readable and unique within the todo, starting with the build's name in lower
+  case, such as "57-03".
 - A task the plan already marks complete gets status "done"; such a checkpoint, "approved".
 - Leave out everything listed in `ignored`.
 
 A plan's headings are enough to list its steps (`grep -n '^#' <plan>`). Read further only
 where you need a step's completion marks or the plan's dependencies.
+
+A todo's plans are built one after another, each landing before the next one starts:
+
+- A plan of the build is **left out** when the user took it out as a whole (an entry for
+  it without `kind` and `title` in `ignored`), or when it has steps and every one is
+  "dropped". It is neither built nor landed nor finished, and stays in `plans/work/`.
+- **The todo's current plan** is the first plan its build takes that is not left out. It
+  is the one built, landed and finished next (see "Landing a plan"); once `finish` has
+  moved it to `docs/done/`, the build no longer takes it and the next plan is current. A
+  plan the worktree doesn't have yet is current too when it comes first: it has no steps
+  until `update` brings it in (step 2). A todo without a current plan has nothing left to
+  build.
 
 ## Reading the dependencies
 
@@ -167,9 +449,9 @@ the plan its `after`:
 - Tasks the plan says share files or must not run at the same time go one after another,
   in plan order: each waits for the one before it in that group.
 - A statement that keeps tasks in order wins over one that lets them run in parallel.
-- A dependency on another plan of the same todo adds nothing: a session builds its plans
-  one after another. A dependency on a plan of another todo decides which todos are free
-  (step 1); if that plan comes later in the roadmap, say so when you show the steps.
+- A dependency on another plan of the same todo adds nothing: a todo's plans are built and
+  land one after another. A dependency on a plan of another todo decides which todos are
+  free (step 1); if that plan comes later in the roadmap, say so when you show the steps.
 - A task the statements don't cover, and every task of a plan that has no such statements,
   waits for the task right before it. When in doubt, wait for the task right before it.
 
@@ -178,188 +460,445 @@ at once.
 
 ## 1. Start the session
 
-1. The roadmap is the argument that names a file, else `ROADMAP.md`; every other argument
-   names a todo. Run `state.py init <roadmap>`, which creates `.build/state.json` and
-   `.build/.gitignore` if they are missing, then `state.py show`.
-2. A "running" step of a `mine` claim, with no subagent of this conversation working on it,
-   belonged to an earlier part of this conversation: set it to "pending".
-3. Pick the todos:
-   - Named todos: claim each one (`state.py claim <todo> <its plan files>`). Build one that
-     waits for an unfinished todo anyway, and say so in one line.
+1. Find the roadmap with `roadmap.py path`, given `--roadmap` with the first argument if it
+   ends in `.md`, else with the roadmap the project's CLAUDE.md names, if it names one; the
+   first line it prints is the roadmap, `<roadmap>` from then on. If it exits 1, show the user
+   what it said and end your turn. Every other argument names a todo by its current number;
+   letters in it don't count (`F58` and `f58` name 58). Run `state.py init`, then `state.py
+   show`. If `init` refuses because of a roadmap 1.x state, show the user what it said and end
+   your turn. If `roadmap.py todos` exits 1, such as for a roadmap without a TODOs section,
+   show the user what it said, tell them that /roadmap:fix-roadmap brings the roadmap into
+   shape, and end your turn.
+2. A "running" step of a todo this session holds (`mine`), with no subagent of this
+   conversation working on it, belonged to an earlier part of this conversation: set it to
+   "pending".
+3. Pick the todos. Before you claim one, commit its planning files (see "Committing the
+   planning files").
+   - Named todos: find each number's todo in `roadmap.py todos` by its `number` and its
+     build (see "Sessions and claims"), and claim each one that has plans to build
+     (`state.py claim <todo> --roadmap <roadmap> <the plans its build takes>`). A number no
+     todo has, a todo with a `problem` (see "The roadmap") and a todo with nothing to build
+     (see "Reading the steps from the roadmap") are not claimed: say so in one line and
+     skip them. Build one that waits for an unfinished todo anyway, and say so in one line.
    - No todo named: `state.py adopt` takes back what an earlier conversation of this
      process held. If this session then holds no todo, claim the next free todo.
-   - The next free todo is the first, in roadmap order, that has plans to build, that no
-     live or foreign claim holds, and that waits for no unfinished todo: neither its
-     roadmap line (such as "Needs 57" while 57 is not `[x]`) nor its plans' dependency
-     statements name one. If `state.py claim` refuses it because another session was
-     faster, take the next one. If no todo is free, say so and end your turn.
-4. Sync every todo this session holds (step 2). A todo whose steps the state doesn't have
+   - The next free todo is the first, in roadmap order, that has plans to build, has no
+     `problem`, is not held by a live or foreign session, and waits for no unfinished
+     todo: neither its lines (such as "Needs 57" while the TODOs section has a todo 57
+     that is not `[x]`) nor its plans' dependency statements name one. If `state.py claim`
+     refuses it because another session was faster, take the next one. If no todo is free,
+     say so and end your turn.
+4. Enter the todo this session builds (see "Entering a todo").
+5. Sync every todo this session holds (step 2). A todo whose steps the state doesn't have
    yet gets them from this sync, which shows them to the user and waits for their word.
+6. If a checkpoint of the todo this session builds is "awaiting_review" (`state.py show`
+   flags `awaiting review <id>`), it still waits for the user: show it to them again as in
+   step 6 of "Checkpoint step" and end your turn. Their reply goes to its step 7.
 
 ## 2. Sync with the roadmap
 
 Sync a todo of this session when it is claimed, at the start of every run, and before you
-start its steps whenever `find <roadmap> <its plan files> -newermt "<its synced_at>"` lists
-a file or reports one as missing, and whenever a step's heading is no longer in its plan.
-Other sessions change the roadmap too when they finish their plans: a sync that finds this
-todo's line and plans unchanged changes nothing.
+start its steps whenever `find <root>/<roadmap> <the plans its build takes> -newermt "<its
+synced_at>"`, run in its worktree, lists a file or reports one as missing, and whenever an
+open step's heading is no longer in its plan. A todo whose `synced_at` is `null` has never been
+synced. Other sessions change the roadmap when they land their plans, and `update` rewrites
+the files a merge touched: a sync that finds this todo's line and plans unchanged changes
+nothing.
 
-1. Bring a state from an earlier version of this skill up to date: a step with `details`
-   gets `heading` from the first line of `details` without the `#`s (`null` if that line is
-   no heading), and `details` is removed. A claim without `synced_at` means every file
-   counts as changed. The state's own `synced_at` and `review_base` are no longer used.
-2. Note the current time as the claim's new `synced_at`, then read the todo's line and its
-   steps from the roadmap. If the line links a plan the claim lacks, claim it (`state.py
-   claim` with the todo's plans adds it). Plans that are in the state and that `find` did
-   not list are unchanged: take their steps from the state instead of reading them again.
-3. Match the listed steps with the state's steps of the claim's plans, dropped ones
-   included, by plan file, kind and title; when a title occurs more than once in a plan,
-   match them in order.
-   - A matched step keeps its id, status, summary, commit, fixes and `after` and takes the
-     listed `heading`. A dropped step that is listed again becomes "pending".
-   - A listed step without a match is new: it gets an id no step has had, dropped ones and
-     those of other todos included, and its status from the plan's completion marks.
-   - A step of the claim's plans that is not listed any more stays as it is if it is
-     "done" or "approved": finished plans move away, and their record stays. Any other
-     status becomes "dropped".
-   - Order this todo's steps as listed. A step that is no longer listed stays right after
-     the step it followed. A new todo's steps go at the end of the list; the steps of other
-     todos stay where they are.
+1. Note the current time as the todo's new `synced_at`, then read the todo's line (see
+   "Sessions and claims") and its steps (see "Reading the steps from the roadmap"). If the line
+   links a plan the todo's `plans` lack and the worktree has it, `state.py claim <todo>
+   --roadmap <roadmap> <the build's plans> <that plan>` adds it, the build's `plans` as
+   `state.py get <todo> plans` prints them; `claim` refuses a list that names none of them
+   (`builds another todo`). If the worktree doesn't have a plan the line links yet
+   (/roadmap:create-plan wrote it in the main checkout meanwhile), leave it out and keep the
+   old `synced_at`, so that the next `find` check syncs again; once no subagent of this session
+   runs, step 3.1 commits it on the base and brings it in with `update`. Its steps wait until
+   then. Plans that are in the state and that `find` did not list are unchanged: take their
+   steps from the state instead of reading them again.
+2. Match the listed steps with the state's steps, dropped ones included, by plan file, kind
+   and title; when a title occurs more than once in a plan, match them in order.
+   - A step with `landed` stays exactly as it is, listed or not: `set` and `edit` refuse to
+     change it. The rules below are for the others.
+   - A matched step keeps its id, status, summary, commit, fixes, review, `auto_approved`
+     and `after`, and takes the listed `heading`. A dropped step that is listed again
+     becomes "pending".
+   - A listed step without a match is new: it gets an id no step of the todo has had,
+     dropped ones included, and its status from the plan's completion marks.
+   - A step that is not listed any more stays as it is if it is "done" or "approved". Any
+     other status becomes "dropped".
+   - Order the steps as listed. A step that is no longer listed stays right after the step
+     it followed.
    - Read the dependencies of every plan that is new, whose steps were added, dropped or
      moved, or that has an open task without `after`, and set the `after` of its open
      tasks. The tasks of every other plan keep theirs. Read them again when the user asks.
-4. If no step was added, dropped or moved and you read no plan's dependencies, save the
-   changes and `synced_at` in one `state.py edit` and carry on without asking.
-5. Otherwise stop the build (see "Stopping"); if subagents of this session were still
+   - A step that is added, or that becomes "pending" again, also removes the `review` of
+     every open checkpoint after it in its plan, and, in the todo's current plan, the
+     state's `land_review` and `land_approved`, if it has them: they don't cover the steps
+     still to come (see "Checkpoint step" and "Reviewing a plan").
+3. If no step was added, dropped or moved and you read no plan's dependencies, save the
+   changes and `synced_at` in one `state.py edit <todo>` and carry on without asking.
+4. Otherwise stop the build (see "Stopping"); if subagents of this session were still
    running, sync again once their reports are recorded. Show the user the added, dropped
-   and moved steps (id and title) and, for every plan whose dependencies you read, what
-   each of its open tasks waits for, then end your turn without saving. Once they confirm,
-   apply the changes in one `state.py edit` and carry on. Add whatever they take out to
-   `ignored`, and put their corrections to the dependencies into `after`, before you apply
-   the rest.
+   and moved steps (id and title); for every plan whose dependencies you read, what each of
+   its open tasks waits for; and for every plan whose steps you show and whose last step is
+   no checkpoint, one line saying that its work gets no comparison with the whole spec,
+   which only a plan's last checkpoint makes. Then end your turn without saving. Once they
+   confirm, apply the changes in one `state.py edit <todo>` and carry on. Add whatever they
+   take out to `ignored`, and put their corrections to the dependencies into `after`,
+   before you apply the rest.
+5. When the changes saved in 3 or 4 add a step to the todo's current plan or make one of
+   its steps "pending" again, and the todo's line is `[r]`, the plan is no longer in
+   review: `roadmap.py mark <the plan> back --base <base>`. If that exits 1, tell the user
+   in one line what it said and go on; the line keeps `[r]` until the plan is finished.
 
 ## 3. Work through the steps
 
-Repeat until every step of this session's todos is "done", "approved" or "dropped":
+Repeat until the todo this session builds has no current plan (see "Reading the steps from
+the roadmap"), or its current plan has steps and every one of them is finished:
 
-1. Finish every plan of this session that is ready (see "Finishing a plan"). Then run the
-   `find` check from step 2 and sync first if it lists or misses a file.
+1. Run the `find` check from step 2 and sync first if it lists or misses a file. If a sync
+   left out a plan the worktree doesn't have yet and no subagent of this session runs,
+   commit the todo's planning files (see "Committing the planning files"), run
+   `state.py update <todo>` and sync again. If the worktree still lacks the plan then,
+   stop (see "Stopping") and tell the user.
 2. Start the steps that are ready, in list order, as long as fewer than three subagents of
    this session run: a task as in "Task step", a checkpoint as in "Checkpoint step". Spawn
    the subagents you start in the same message, so that they run at the same time.
 3. Wait for the next report, record it as its step's kind describes, and go back to 1.
 
-When every step of a todo is finished, finish its plans that are ready and
-`state.py release <todo>`. With named todos, carry on with the ones still held, and when
-none is left, say so in one or two sentences. With none named, claim the next free todo
-(step 1), sync it and carry on; when no todo is free, say so.
+Then land the current plan (see "Landing a plan"): the session goes on with the todo's next
+plan from there, or releases the todo when it has none left. Once it has released the todo:
+with named todos, go on with the next one this session holds (see "Entering a todo"), and
+when none is left, say so in one or two sentences. With none named, claim the next free
+todo (step 1), enter it, sync it and carry on; when no todo is free, say so.
 
 ### Which steps are ready
 
 A step is finished when its status is "done", "approved" or "dropped", and open otherwise.
 An open step that is neither "running" nor "awaiting_review" is ready when
 
-- this session holds its plan;
-- no step of an earlier plan of this session's todos is open: a session builds its plans
-  one at a time, in roadmap order;
+- its todo is the one this session builds, this session holds it, and the session is in its
+  worktree (see "Branches and worktrees");
+- `state.py show` flags no unverified merge for the todo (see "Verifying a merge");
+- its plan is the todo's current plan (see "Reading the steps from the roadmap"): a todo's
+  plans are built one at a time, each landing before the next one starts;
 - every checkpoint before it in its plan is finished;
 - every step in its `after` is finished, or, without `after`, the step right before it;
 - it is a task, or a checkpoint whose earlier steps in its plan are all finished.
 
 So a checkpoint always runs alone in its session, and nothing of the session runs while one
-waits for the user. Other sessions go on with their todos meanwhile.
+waits for the user. Other sessions go on with their todos meanwhile, in their own worktrees.
 
 ### Stopping
 
-This session's build stops when one of its steps is blocked or failed, when one of its
-checkpoints waits for the user, and when a sync needs the user's confirmation; other
-sessions go on. Start no new step then. Wait for the subagents of this session that are
-still running and record their reports as usual, so a task that reports done is still
+This session's build stops when one of its steps or merge verifications is blocked or
+failed, when one of its checkpoints or the review of a plan waits for the user, when a sync
+needs the user's confirmation, and when `update`, `land`, `commit --main` or `roadmap.py`
+needs the user;
+other sessions go on. Start no new step then. Wait for the subagents of this session that
+are still running and record their reports as usual, so a task that reports done is still
 committed; only then tell the user and end your turn. If the user writes while subagents
 run, answer and keep the build going: their reports still arrive.
 
 ### Task step
 
-1. `state.py set <id> status=running`.
-2. Spawn the `task-builder` subagent (subagent type `roadmap:task-builder`, never a fork, which would
-   carry this conversation into the task). Pass only the task id, title, plan file, roadmap
-   file, the step's `heading`, review feedback if there is any, and the id, plan file and
-   `heading` of every other step running at that moment, in this session and elsewhere
-   (`state.py show`). Don't read or pass the task's text: the subagent finds it in the
-   plan. Add no instructions of your own; the subagent's base prompt already has them.
-3. When its report arrives and STATUS is done: commit the files its FILES line names, and
-   nothing else, with `state.py commit` and a short change description. Other subagents,
-   other sessions and the user may have changes in the tree that are not part of this step;
-   a file that a running step changes too goes in as it is now, and that step's commit
-   brings the rest. Set the step's status to "done" and store the summary and the printed
-   commit on it (`state.py edit`), and go on without asking the user.
+1. `state.py set <todo> <id> status=running`.
+2. Spawn the `task-builder` subagent (subagent type `roadmap:task-builder`, never a fork,
+   which would carry this conversation into the task). Pass only the task id, title, plan
+   file, roadmap file, the step's `heading` (`state.py get <todo> <id>`), the todo's
+   worktree (its absolute path), review feedback if there is any, and the id, plan file and
+   `heading` of every other step of this session running at that moment (other sessions
+   build in other worktrees). Don't read or pass the task's text: the subagent finds it in
+   the plan. Add no instructions of your own; the subagent's base prompt already has them.
+3. When its report arrives and STATUS is done: commit the files its FILES line names, if
+   any, and nothing else, with `state.py commit <todo>` and a short change description.
+   Other subagents of this session and the user may have changes in the worktree that are
+   not part of this step; a file that a running step changes too goes in as it is now, and
+   that step's commit brings the rest. Set the step's status to "done" and store the
+   summary and the printed commit, if there is one, on it (`state.py edit <todo>`), and go
+   on without asking the user.
 4. Otherwise set the status to "blocked" or "failed" and stop the build (see "Stopping");
    tell the user what the subagent reported. Running /roadmap:auto-build again retries the
    step.
 
 ### Checkpoint step
 
+Every checkpoint is reviewed, automatic ones too: a `checkpoint-reviewer` compares the work
+since the previous checkpoint with the spec and the plan and tags each finding `[fix]`,
+clear-cut, or `[ask]`, a judgement for the user. A task-builder fixes the `[fix]` findings
+without asking, in up to two automatic rounds; the user sees only what is left. The automatic
+rounds count from the last fix the user asked for: they are the entries with `"auto": true`
+at the end of the checkpoint's `fixes`, after the last entry without it. Read a step's
+`review`, `fixes`, `commit` and `heading` with `state.py get <todo> <id>`.
+
 1. Read the step's text from its plan. If its heading is no longer there, sync first.
 2. Decide whether the checkpoint needs a human. It does when any of its objectives asks for
    something no command decides: a review, decision or confirmation by the user (such as
    "Review ... with the user"), running the app by hand, or a visual or interactive check.
    Builds, test runs, sanitizer, formatter and linter runs, size limits, greps and "every
-   success criterion has a test" need none. When in doubt, it needs a human. A checkpoint
-   that needs a human goes straight to step 5.
-3. Otherwise verify it automatically: set its status to "running" and spawn `task-builder`
-   as for a task, with the checkpoint's id, title, plan file, roadmap file and `heading`,
-   the kind `checkpoint`, and the steps running at that moment, which can only be other
-   sessions' steps.
-4. If STATUS is done, approve the checkpoint without asking: commit the files its FILES line
+   success criterion has a test" need none. When in doubt, it needs a human.
+3. Unless the checkpoint carries a `review`, have its work compared with its spec: set its
+   status to "running" and spawn the `checkpoint-reviewer` subagent (subagent type
+   `roadmap:checkpoint-reviewer`). Pass only the checkpoint's id, title, plan file, roadmap
+   file and `heading`, the todo's worktree, its spec file (the `spec` link right before its
+   plan in the todo, or none), the commits to review, oldest first: the `commit` of each
+   task finished since the previous checkpoint of its plan, with the task's id and
+   `heading`, and of each of this checkpoint's fixes, with the fix's `id` and the
+   checkpoint's `heading`; then the `feedback` of each fix, with its id, and whether the
+   checkpoint is the last step of its plan. Store its report as the checkpoint's `review`
+   (`state.py edit <todo>`). If there is no commit to review, or the subagent ends without
+   a report, store one line that says so instead.
+4. If the `review` has `[fix]` findings and fewer than two automatic rounds ran, fix them
+   without asking: set the checkpoint's status to "running" and spawn `task-builder` for a
+   fix with id `<checkpoint-id>-fix<n>`, n one more than the entries the checkpoint's
+   `fixes` has, the checkpoint's title, plan file, roadmap file and `heading`, the todo's
+   worktree, and as review feedback the line `Findings of the automatic review:` followed
+   by the text of each `[fix]` finding. When its report arrives, commit the files its FILES
+   line names, if any, as for a task, and add `{"id", "feedback", "status", "summary",
+   "commit", "auto": true}` to the checkpoint's `fixes`. A fix that reports done and names
+   files: remove the `review` and go back to 3. Any other fix (blocked, failed, or done
+   without a file, so there is nothing new to review): keep the `review` and go to 6 with
+   the fix's report. After two rounds, the `[fix]` findings still left go to the user with
+   the `[ask]` ones.
+5. A checkpoint that needs no human, with a `review` that has no findings or says there was
+   no commit to review, is verified automatically: set its status to "running" and spawn
+   `task-builder` as for a task, with the checkpoint's id, title, plan file, roadmap file and
+   `heading`, the todo's worktree and the kind `checkpoint`. No step runs beside it. If
+   STATUS is done, approve the checkpoint without asking: commit the files its FILES line
    names (the ticked boxes and the approval note in the plan) as for a task, with a short
    description, set status "approved" and store the summary, the commit and
    `"auto_approved": true`, and continue with the next step. Tell the user in one line (id,
-   "approved automatically", one phrase). Otherwise (blocked or failed) go on to step 5 and
-   show the subagent's report with the rest.
-5. Set its status to "awaiting_review". Show the user what to verify (the step's text), the
-   tasks finished since the previous checkpoint of its plan, and the command
-   `git show <commits>` with the `commit` of each of those steps and of this checkpoint's
-   fixes, oldest first: other sessions commit in between, so a diff from one base commit
-   would show their work too. Then end your turn. Don't continue on your own, even if
-   everything looks fine: the checkpoint exists so that a human decides.
-6. When the user replies:
+   "approved automatically", the number of automatic fixes if there were any, one phrase).
+   Otherwise (blocked or failed) go to 6 and show the subagent's report with the rest. A
+   checkpoint that needs no human but whose `review` left findings, or whose reviewer ended
+   without a report, is not verified, since the verification notes an automatic approval in
+   the plan: it goes to 6.
+6. Set its status to "awaiting_review" and show the user:
+   - what to verify (the step's text); for a checkpoint that needs no human and was not
+     verified, that it stops for the review and that "verify it" runs its checks;
+   - the automatic fixes since the last fix the user asked for, one line each (id, one
+     phrase, and the findings it did not fix and why, from its NOTES);
+   - the `review` as it is: it holds the findings left;
+   - the tasks finished since the previous checkpoint of its plan, and the todo's worktree,
+     where the work is to be run and looked at;
+   - the command `git show <commits>` with the `commit` of each of those steps and of this
+     checkpoint's fixes, oldest first: merges of the base come in between, so a diff from
+     one base commit would show what landed on the base too.
+
+   Then end your turn. Don't continue on your own, even if everything looks fine: the
+   checkpoint exists so that a human decides.
+7. When the user replies:
    - Approval: set status "approved" and continue with the next step.
-   - Change requests: spawn `task-builder` for a fix with id `<checkpoint-id>-fix<n>`, the
-     checkpoint's title, plan file, roadmap file and `heading`, the user's words as review
-     feedback, and the steps running elsewhere. Record it like a task (commit), add
-     `{"feedback", "status", "summary", "commit"}` to the checkpoint's `fixes` list, and
-     present the checkpoint again (step 5).
-   - A request to verify it again: go back to step 3.
+   - Change requests: spawn `task-builder` for a fix as in 4, with as review feedback the
+     user's words followed by the text of each `review` finding they name. Record it and go
+     on as in 4, but add its entry to `fixes` without `"auto"`: the automatic rounds count
+     again from none.
+   - A request to verify it: verify it as in 5, whatever its `review` says.
+   - A request to review it again: remove its `review` and go back to 3.
    - Questions: answer them. The checkpoint stays open until the user approves.
 
-### Finishing a plan
+### Verifying a merge
 
-A plan of this session outside `done/` is ready when none of its steps (same `plan_file`)
-is open: every one is "done", "approved" or "dropped", at least one is not "dropped", and
-`ignored` has no entry for the plan. Its todo is the roadmap line that links it. For each
-ready plan:
+When `state.py update` printed conflicts, or `merged` without `planning files only`, or
+refused because a merge is in progress (see "Branches and worktrees"), the base now meets
+the todo's work, and no step of the todo starts until the merge is verified. The merge is
+no step: it gets no entry in `steps`.
 
-1. If the plan is in a `work/` directory, `git mv` it and its spec (the `spec` link right
-   before it in the todo, if there is one) to the `done/` directory beside `work/`. Fix the
-   links in the roadmap, in the moved files, and in every file that
-   `grep -rl <file name> <directory of the roadmap>` lists. Other sessions change the
-   roadmap too: read it right before you change it, and change only this todo's line and
-   the links to the moved files. In one `state.py edit`, set `plan_file` of the plan's
-   steps and the plan's entry in the claim's `plans` to the new path.
-2. If the todo is `[p]` and every plan it links is in `done/` or ready, mark it `[x]`. In any
-   other case its status stays: `[s]` still has specs without a plan, and `[p]` still has
-   plans to build.
-3. If anything changed, commit it with `state.py commit` and a short description, naming the
-   old and the new path of each moved file and every file whose links you fixed.
+1. Its id is `<todo>-merge<n>`, counting n from 1 in this conversation; note it as the
+   state's `unverified_merge` (`state.py edit <todo>`). A merge verified again keeps the id
+   `unverified_merge` has (`state.py get <todo> unverified_merge`).
+2. Spawn `task-builder` with that id, the kind `merge`, no title and no heading, the todo's
+   worktree, the plan file of the todo's current plan (see "Reading the steps from the
+   roadmap"), the roadmap file, and the files `update` listed as conflicts, if any.
+   Nothing runs beside it.
+3. If STATUS is done: while the merge is in progress (it had conflicts, or `update` found
+   it in progress; `git rev-parse -q --verify MERGE_HEAD`, run in the worktree, prints a
+   commit),
+   `state.py update <todo> --continue -- <the files its FILES line names>` finishes it;
+   after a clean merge, commit the files its FILES line names, if any, with `state.py
+   commit <todo>`. Remove `unverified_merge` and tell the user in one line (id, "merge
+   verified", one phrase, and the failures its NOTES names that exist without the merge).
+4. Otherwise stop the build (see "Stopping") and show the user its report. A merge with
+   conflicts stays in progress in the worktree: when the user says they resolved it, finish
+   it with `state.py update <todo> --continue -- <the conflicted files>` and remove
+   `unverified_merge`; when they want it given up, `state.py update <todo> --abort` and
+   remove it. A clean merge is committed already: when the user accepts it as it is, commit
+   the files its FILES line names if they want those changes kept, remove
+   `unverified_merge` and go on; when they undid it themselves, remove `unverified_merge`,
+   and the next `update` merges again. Otherwise the next run verifies the merge again (see
+   "Entering a todo").
+
+### Landing a plan
+
+When every step of the todo's current plan is finished, land the plan: merge the todo's
+branch into its base. The todo's earlier plans have landed, so what lands is this plan's
+work. Its line in the roadmap is the todo whose plans share a file with the build's `plans`
+(see "Sessions and claims").
+
+1. If no todo matches the build any more, or its line has no current plan, land nothing:
+   leave the worktree as in 6, run `state.py release <todo>` as in 7, and tell the user in
+   one line what happened and what `release` printed. That happens when an earlier
+   conversation finished the todo's last plan in 5 and stopped before 7, and when the user
+   removed the todo's line or its plans' links: `release` keeps the branch and the worktree
+   while they hold work that has not landed. If the line has a `problem`, stop (see
+   "Stopping") and tell the user to run /roadmap:fix-roadmap: the landing needs the line's
+   label. If every step of the plan that is not "dropped" has `landed` (an earlier
+   conversation landed the plan and stopped before 5; `state.py get <todo> landed` names
+   the merge), go on with 5. Otherwise the plan's final review starts: unless the line is
+   `[r]` already, `roadmap.py mark <the plan> r --base <base>`. Exit status 1 means
+   something is in the way, such as a main checkout that is not on the base: stop and tell
+   the user what it said; running /roadmap:auto-build again lands the plan.
+2. `state.py update <todo>`; when it found conflicts, or printed `merged` without
+   `planning files only`, verify the merge (see "Verifying a merge"); for a refusal because
+   of uncommitted changes or a merge in progress, see "Branches and worktrees". The commit
+   of the mark comes in as planning files only.
+3. Have the plan's work reviewed (see "Reviewing a plan"). Go on with 4 when the review
+   lets the plan land, or when the user's word to land it as it is (`land_approved`) skips
+   the review; when it stops for the user, so does the landing, and the line stays `[r]`.
+4. `state.py land <todo> --plan <the plan> <<'EOF' … EOF`, `<the plan>` being the plan that
+   lands as its steps' `plan_file` has it, with the subject `<label>: <its title> (<plan>)`:
+   the label is the line's current label; the title is the first bold text (`**…**`) of the
+   line's `title` in `roadmap.py todos`, without the asterisks, if it has one, else that
+   `title` up to its first `:` or `.`, at most 72 characters; `<plan>` is the file name of
+   the plan that lands, without `.md`, left out when the todo links only one plan. It merges
+   the branch into the base with a message that records the finished steps of that plan
+   without `landed`, one line each, and the `land_fixes`; then it sets `landed` on those
+   steps and on the state, removes `land_review`, `land_fixes` and `land_approved`, and
+   prints the merge commit. The steps of the todo's other plans stay as they are. Exit
+   status 3 means the base moved since the update: go back to 2. Exit status 1 means
+   something is in the way, such as a main checkout that is not on the base or the user's
+   uncommitted changes there: stop (see "Stopping") and tell the user what it said; running
+   /roadmap:auto-build again lands the plan. When `land` prints `nothing to land` (the base
+   has the branch already), it sets `landed` the same way: go on with 5.
+5. If the line links plans its build takes that the build's `plans` lack, add them first:
+   `state.py claim <todo> --roadmap <roadmap> <the build's plans> <the plans its build takes>`,
+   the build's `plans` as `state.py get <todo> plans` prints them. Once `finish` has moved the
+   current plan, only these match the build with its line (see "Sessions and claims"), also
+   after a /clear before 6. Then finish the plan, from the worktree where the session is:
+   `roadmap.py finish <the plan> --base <base> -- <the plan>`, the current plan, which the line
+   still links (a plan that `finish` moved is no longer current). In one commit in the main
+   checkout it moves the plan to `docs/done/`, and its spec once all the spec's plans are there
+   (`moved <old> -> <new>`, for a directory `moved <old>/ -> <new>/`); fixes the links to them
+   in the roadmap's TODOs section and in the main checkout's other files, without naming those
+   files; and then moves the todo's lines to the done roadmap marked `[x]` if the todo is done
+   (`done <label>`), or else gives it `[s]` or `[p]` back (`marked <label> [<mark>]`): `[s]`
+   still has specs without a plan, and `[p]` still has plans to build. With nothing to change
+   it prints only `unchanged <label> [<mark>]` and commits nothing. A link to a file that is
+   missing is only rewritten (`relinked <old> -> <new> (no such file)`). A file with
+   uncommitted changes keeps its links (`not relinked <file> (uncommitted changes)`): name
+   those files to the user, who fixes their links.
+   - Exit status 1: stop (see "Stopping") and tell the user what it said; running
+     /roadmap:auto-build again finishes the plan, since its steps have landed.
+6. Read the line again in `roadmap.py todos`: the todo with the label `finish` printed. If it
+   still has a current plan, the todo goes on in this worktree: commit the todo's planning
+   files (see "Committing the planning files"), run `state.py update <todo>`, which brings in
+   the commits of the landing as planning files only, and add the plans the line links now as
+   in 5: `state.py claim <todo> --roadmap <roadmap> <the build's plans> <the plans its build
+   takes>`. Then sync the todo (step 2) and go back to "Work through the steps".
+   Otherwise:
+   - If the user took plans of the line out as a whole, tell them that these stay in
+     `plans/work/`, that the todo stays unfinished, and that a later run builds them again
+     unless they remove their links from the roadmap or mark the todo `[x]` themselves: the
+     todo's state, with its `ignored`, goes away with the worktree.
+   - Leave the worktree with the `ExitWorktree` tool and `action: "keep"`, which returns
+     the session to the directory it started in. This skill is your instruction to use
+     that tool here; never `remove`, which `state.py release` does. If `pwd` is still
+     inside the worktree afterwards (the session was started there, or `ExitWorktree` finds
+     no worktree session after /clear), stay there, and in 7 keep the worktree.
+7. `state.py release <todo>`: with every step landed or dropped, it removes the worktree,
+   the build directories in it included, and deletes the branch. If it keeps them, tell the
+   user in one line why, as it says. A session still inside the worktree runs `state.py
+   release <todo> --keep` there instead, which leaves both, and tells the user to remove
+   them once the session has ended: `git worktree remove <worktree>` and `git branch -d
+   roadmap/<slug>`.
+
+### Reviewing a plan
+
+Before a plan lands, Claude Code's built-in `code-review` skill reviews its work: the todo's
+branch since its base, which has the todo's earlier plans already. A plan whose last step is
+a checkpoint had its work compared with the whole spec there (`checkpoint-reviewer` at the
+plan's last step); a plan whose last step is no checkpoint had not, and this review doesn't
+make up for it: it is about the code only. It reports only bugs the change introduces, each
+with a concrete failure, so every finding counts as `[fix]`: a task-builder fixes them
+without asking, in up to two automatic rounds, and the user sees only what is left. Landing
+the plan, below, means going on with "Landing a plan" step 4.
+
+The review's result has one line per finding, `<file>:<line> — important|pre_existing|nit —
+<what's wrong and the concrete failure>. Fix: <…>`, security findings tagged `[security]`,
+and reads exactly `(none)` when nothing qualifies. Its findings are the `important` lines; a
+`pre_existing` or `nit` line, which some models report, is not the plan's to fix. A result
+lets the plan land when it is `(none)`, a list whose lines are all `pre_existing` or `nit`,
+or the line that says the skill was not available.
+
+The state keeps the result as `land_review` and the fixes in `land_fixes`, each `{"id",
+"feedback", "status", "summary", "commit"}`, with `"auto": true` for a fix of the review's
+findings; the merge message of `land` lists them. Read them with `state.py get <todo>
+land_review` and `state.py get <todo> land_fixes`. The automatic rounds count from the last
+fix the user asked for: they are the entries with `"auto": true` at the end of `land_fixes`,
+after the last entry without it. `update` removes `land_review` whenever it changes the
+branch with more than planning files, the sync when it adds or reopens a step of the current
+plan, and `land` once the plan has landed, so what lands is always what was reviewed;
+`land_approved`, the user's word to land the plan as it is, goes the same way.
+
+1. If the state has `land_approved` (`state.py show` flags `land approved`), land the plan
+   without a review. If it has a `land_review` (an earlier run stored it, such as before a
+   /clear), land the plan when it lets the plan land; otherwise go to 3. Without either, invoke
+   the built-in skill with the Skill tool, in the todo's worktree, where the session is: name
+   `code-review`, arguments `high <base>...roadmap/<slug>`. After the update the base is an
+   ancestor of the branch, so this is the work the todo has not landed yet: the plan's. It must
+   be Claude Code's bundled `code-review`, never a plugin's `<plugin>:code-review`; never pass
+   `--fix` or `--comment` (fixes go through task-builder and your commits), nor the level `max`
+   or `ultra`. It runs in the background: the Skill call returns at once, saying it was
+   launched, and the result arrives later as a task notification. Wait for it before anything
+   else, then store it as `land_review` (`state.py edit <todo>`). If the Skill tool has no
+   `code-review` (the user turned Claude Code's bundled skills off with
+   `disableBundledSkills`), tell the user so in one line, store that line as `land_review` and
+   land the plan without the code review.
+2. A result that lets the plan land: land it without asking. Tell the user in one line
+   (todo, plan, "code review clean", the number of automatic fixes, the `pre_existing` and
+   `nit` lines if there are any, and, if the plan's last step is no checkpoint, that its
+   work got no comparison with the whole spec).
+3. Findings, and fewer than two automatic rounds ran: spawn `task-builder` for a fix with id
+   `<todo>-<k>-fix<n>`, k the place of the plan that lands in the build's `plans` (`state.py
+   get <todo> plans`, counting from 1) and n one more than the entries `land_fixes` has, the
+   todo's worktree, the plan file of the plan that lands, the roadmap file, no title and no
+   heading, and as review feedback the line `Findings of the automatic code review:` followed
+   by the findings. When its report arrives, commit the files its FILES line names, if any,
+   with `state.py commit <todo>`, and append its entry with `"auto": true` to `land_fixes`. A
+   fix that reports done and names files: remove `land_review` and go back to 1. Any other fix
+   (blocked, failed, or done without a file): go to 4 with its report. A fix that a /clear
+   interrupted has no entry in `land_fixes` and runs again with the same id; the files it left
+   uncommitted in the worktree are treated as those of an interrupted task step (see "Branches
+   and worktrees"): the fix finds them.
+4. Anything else (findings left after two rounds, or a result that is no list of findings
+   because the review failed): stop before landing (see "Stopping"). Show the user the
+   result, the automatic fixes since the last fix they asked for, one line each (id, one
+   phrase, and the findings it did not fix and why, from its NOTES), the command
+   `git show <commits>` with the `commit` of each fix in `land_fixes`, and the todo's
+   worktree, where the work is to be run and looked at. Then end your turn. When the user
+   replies:
+   - "Land it": set the state's `land_approved` to `true` (`state.py edit <todo>`) and land
+     the plan. While it is set, step 1 skips the review, also when `land` sends you back to
+     "Landing a plan" step 2 and after a /clear; once an `update` that changes the branch
+     with more than planning files or a sync that adds or reopens a step of the current
+     plan has removed it, the review runs again.
+   - Change requests: spawn `task-builder` for a fix as in 3, with as review feedback the
+     user's words followed by the findings they name. Record it and go on as in 3, but
+     append its entry without `"auto"`: the automatic rounds count again from none.
+   - Questions: answer them. The plan stays unlanded until the user says to land it.
 
 ## Keep the coordinator lean
 
 - Run at most three subagents of this session at once, and only steps that are ready: a
   task waits for the tasks it builds on, as its plan says, and for the step before it
-  where the plan says nothing. Other sessions run theirs beside them.
-- Read the state with `state.py show`, never the whole file.
+  where the plan says nothing. Other sessions run theirs in their own worktrees.
+- Read the states with `state.py show`, and a field it doesn't print with `state.py get
+  <todo> <step id or field>`: never the files. Read the todos with `roadmap.py todos`, and
+  a todo's lines, where you need their text, from its `line` on: never the whole roadmap.
 - Between tasks, write at most one line per task (id, status, one phrase): a short
   conversation keeps you from losing track.
 - If the conversation gets long, tell the user they can run /clear and then
-  /roadmap:auto-build once no subagent of this session is running: the state holds
-  everything needed to resume, and `state.py adopt` takes this session's todos back.
+  /roadmap:auto-build once no subagent or code review of this session is running: the states
+  hold everything needed to resume, `state.py adopt` takes this session's todos back, and
+  "Entering a todo" brings the session back into the worktree.

@@ -1,0 +1,99 @@
+---
+name: fix-roadmap
+description: Bring the roadmap into the layout the roadmap skills read. Moves done todos to the done roadmap in docs/done/ with their specs and plans, numbers the todos of the TODOs section in order and renames their files to match, and offers to restructure a roadmap that has no TODOs section.
+disable-model-invocation: true
+argument-hint: "[roadmap]"
+---
+
+`roadmap.py` stands for `python3 "${CLAUDE_SKILL_DIR}/../auto-build/roadmap.py"`. It works
+from any directory of the repository, always on the main checkout's roadmap. Find the roadmap
+with `roadmap.py path`, given `--roadmap` with the argument if there is one, else with the
+roadmap the project's CLAUDE.md names, if it names one: the first line it prints is the
+roadmap's path from the repository root, `<roadmap>` from then on; pass it to `roadmap.py` as
+`--roadmap <roadmap>`, right after the command name. If it exits 1, show what it said and stop.
+
+The roadmap lives in the main checkout. If the current directory is under `.claude/worktrees/`
+(a todo's worktree of /roadmap:auto-build), first leave it with the `ExitWorktree` tool and
+`action: "keep"`: inside a worktree the session may not change the main checkout's files, and
+the tool does nothing when the session never entered one. This skill is your instruction to use
+that tool here. If the current directory is still under `.claude/worktrees/` then (the session
+was started there), read and write the roadmap under `<root>`, the first line of `git worktree
+list`, instead.
+
+## The layout
+
+- The section whose heading text is `TODOs` holds the todos, up to the next heading of the same
+  or a higher level: one flat list, each todo a top-level list item `<n>. [<mark>] <title and
+  links>`, with the indented lines below it; a mark in backticks counts too. The section
+  `Ideas` lists possible todos that no skill considers. Apart from "Restructuring", no skill
+  reads or changes anything outside the TODOs section.
+- Marks: `[ ]` open, `[s]` specified, `[p]` planned, `[r]` in review, `[x]` done.
+- A link whose text is `spec` is a spec, one whose text is `plan` is a plan; other links are
+  neither.
+- The specs and plans of open todos are in `plans/work/` beside the roadmap, named after the
+  todo's number: `<n>[.<part>]-<slug>.md` and `<n>[.<part>]-<slug>-plan.md`.
+- Done todos are in the done roadmap, `docs/done/<roadmap file name>` at the repository root,
+  and their specs and plans in `docs/done/`. They keep their old form there: under the
+  headings they had, with their labels as written (`57.`, `F57.`; a done todo without one gets
+  the next number), their files with their names. `fix` moves the linked files of the old
+  archive, `plans/done/` beside the roadmap, there too.
+- The first todo of the TODOs section has one more than the highest number in the done roadmap
+  (letters don't count; 1 when there is none), each following todo one more than the one above
+  it.
+- A todo's build in /roadmap:auto-build keeps the name it was claimed under when its number
+  changes, and its files keep theirs: auto-build finds the build by its plans.
+
+## Fixing
+
+1. Run `roadmap.py fix --dry-run`.
+2. If it exits 1 because the roadmap has no TODOs section, offer to restructure it (see
+   "Restructuring"). Any other exit status 1: show the user what it said and stop.
+3. If it prints `nothing to fix`, say so and stop.
+4. Note whether `git status --porcelain -- <roadmap>`, run in the main checkout, lists the
+   roadmap, then run `roadmap.py fix`. The user's command is the request: don't ask again. If
+   it exits 1, show what it said and stop; it changed nothing.
+5. Report in a few lines:
+   - the commit it printed, and that `git revert <hash>` undoes it; after a restructure, that
+     a `git revert` of the restructure's commit, after this one, undoes the restructure too;
+   - the todos moved to the done roadmap (`done`), the sub-headings of the TODOs section it
+     removed (`removed heading`), the files moved (`moved`) and renamed (`renamed`), and the
+     links to missing files it only rewrote (`relinked`);
+   - the files it left alone: those a build still uses (`not renamed … (its build
+     roadmap/<slug> uses it)`), which a later run renames once that build is released; and
+     the directories with files no todo links (`left <n> unlinked files in <dir>`);
+   - the files whose links it did not fix because they have uncommitted changes (`not
+     relinked <file> (uncommitted changes)`): their links to the moved and renamed files
+     still name the old paths, for the user to fix;
+   - the numbers changed, old → new (`renumbered`, `numbered`), and the builds that keep their
+     old name: /roadmap:auto-build still finds them by their plans. The numbering starts
+     after the highest done number, so a todo that waited while later ones were done can move
+     far up: warn about each open todo whose number grew by 10 or more, since its old number
+     in notes, commit messages and other documents now means another todo or none;
+   - the todos whose text mentions a number that changed: grep the TODOs section for each old
+     number as a word (such as "Needs 57"), and name each todo and the number; change nothing;
+   - if `git status` listed the roadmap, that its uncommitted lines went into the commit.
+
+## Restructuring
+
+1. Show the user an outline of the roadmap with a `TODOs` section:
+   - Todos in one section, or in none: a `TODOs` section, at the level of its other sections
+     and where its first todo is now, holding every todo line, with the lines below it, in
+     roadmap order, done ones included (`fix` moves them to the done roadmap).
+   - Todos in several sections, such as categories `## A. …` to `## F. …` numbered straight
+     through: a new `## TODOs` heading where the first of them starts, and below it each of
+     these sections as it is, demoted one level (`### A. …` to `### F. …`, their own
+     sub-headings too). `fix` then moves each done todo, under its old heading, to the done
+     roadmap, and removes the sub-headings: the TODOs section becomes one flat list.
+   - An `Ideas` section for the items the user names as ideas, with your recommendation of
+     which items look like ideas rather than todos; a section that already holds ideas, such
+     as `## G. Ideas`, becomes `## Ideas`.
+   - Everything else stays where it is; say which headings that leaves empty. Each todo line
+     keeps its old label, also one with a section letter (such as `F57`): `fix` numbers the
+     open todos, and the done ones keep theirs in the done roadmap.
+2. Only an explicit yes approves it; without one, stop. Then write the roadmap as shown,
+   changing nothing else, and commit it at once, on its own, so that `git revert` can undo it
+   apart from the fix: `python3 "${CLAUDE_SKILL_DIR}/../auto-build/state.py" commit --main
+   --changed -m "roadmap: restructure for roadmap 2.0" -- <roadmap>`. It commits the whole
+   roadmap file, with any lines the user had not committed, and prints the commit's hash:
+   tell the user. If it exits 1, show what it said and stop. Then run the dry run again
+   ("Fixing" step 1).
