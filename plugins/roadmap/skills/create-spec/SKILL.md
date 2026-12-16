@@ -46,13 +46,32 @@ Read the todo's lines from its `line` on. Read CLAUDE.md, the docs it points to 
 todo touches before you ask anything. The spec gets built by agents that work unattended and
 know only the repository: whatever one of them would have to guess belongs in this interview.
 
+## Asking the user
+
+Ask every question of this skill, in the interview and outside it, with the `AskUserQuestion`
+tool: the user answers in a dialog, picking an option or typing an answer of their own. This
+skill is your instruction to use that tool here.
+
+- At most four questions per call; more take several calls, one after another.
+- Each question stands on its own, since the dialog can hide what you wrote before it: it names
+  what it is about (the todo, the behavior, the file) and what you found that bears on it.
+- `header` at most 12 characters. Two to four options, exclusive unless `multiSelect` is set
+  for answers that combine; your recommended answer first, its label ending in
+  ` (Recommended)`; each option's `description` says what follows from it.
+- The dialog adds its own "Other" for a typed answer: offer no such option. A question without
+  natural choices, such as a number or a name, offers your recommendation and one or two
+  plausible alternatives.
+
+If the tool is not available, ask the same questions as text, numbered, each with your
+recommended answer, worded so that "yes" accepts it, and wait for the answers.
+
 ## Interview
 
 1. Start with one sentence on what you think the todo asks for, and what is still open.
-2. Map the decisions as a tree: each one opens the decisions that depend on it. Ask in rounds.
-   A round asks every open question whose prerequisites are settled, numbered, each with your
-   recommended answer, worded so that "yes" accepts it. A question that depends on one still
-   open in this round waits for a later round. Wait for the answers, then ask the next round.
+2. Map the decisions as a tree: each one opens the decisions that depend on it. Ask in rounds
+   ("Asking the user"). A round asks every open question whose prerequisites are settled. A
+   question that depends on one still open in this round waits for a later round. Wait for the
+   answers, then ask the next round.
 3. Facts are yours to find, decisions are the user's. Look up what the repository, its docs or
    its tools can tell you (a subagent for a wide search) instead of asking. When the user says
    how something works and the code disagrees, say so.
@@ -90,8 +109,10 @@ the spec changes them.
 
 ## Review and writing
 
-Show the spec and ask for approval. Only an explicit yes approves it: on "sounds good" or
-"whatever you think", ask what they would refine, or offer two concrete options. Once approved,
+Show the spec in your reply, then ask for approval with the options `Approve` and `Revise`; a
+typed answer says what to change. Only `Approve` or a typed, explicit yes approves it: on
+`Revise` alone, ask what to change; on "sounds good" or "whatever you think", ask what they
+would refine, or offer two concrete options. Once approved,
 write the spec to file in `<plans>`, named `<n>-<slug>.md`: `<n>` the todo's number without
 letters, `<slug>` a few words of its title in lower case joined by `-`, such as
 `58-csv-export.md`. Several specs of one todo are its parts, `<n>.<part>-<slug>.md`, numbered

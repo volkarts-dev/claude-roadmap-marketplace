@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.1 (2026-12-16)
+
+- `/roadmap:create-spec` asks its questions with Claude Code's `AskUserQuestion` dialog: the
+  interview, the capability map, a second spec for a todo and the spec's approval
+  (`Approve` / `Revise`). At most four questions per dialog, so a bigger round takes several;
+  the recommended answer is the first option, and "Other" takes a typed answer. Without the
+  tool it asks as before, numbered questions as text.
+
 ## 2.1.0 (2026-12-15)
 
 - New default paths. The roadmap is `docs/roadmap.md` unless the skill's argument or the
