@@ -100,11 +100,19 @@ roadmap link outside the plans directory, or in the layout of roadmap 2.0 (`plan
 `plans/done/` beside the roadmap, `docs/done/`), into it, fixing the links to them; 2.0's done
 roadmap, `docs/done/<roadmap file name>`, becomes or joins `old_roadmap.md`.
 
+`create-spec` and `create-plan` ask every question with the `AskUserQuestion` tool (their
+"Asking the user"), the approval of a spec or plan included, so that a turn waiting for the user
+ends with the dialog, and end every run, also one that stops early, with a handover ("Handing
+over"): what changed, the one command to run next and the todos left by mark, or that nothing
+is left to spec, plan or build. The commands it names use the other skills' arguments and what
+they pick without one: changing those means changing the handover.
+
 `auto-build` (`skills/auto-build/SKILL.md`) is a coordinator that never implements anything
 itself. It hands each task to a fresh `roadmap:task-builder` subagent (`agents/task-builder.md`),
 up to three at once. It commits the files each one reports. The review is mostly automatic:
-findings that are clear-cut go to a task-builder fix, up to two rounds, and the user sees only
-what needs a judgement. At every checkpoint a `roadmap:checkpoint-reviewer` subagent
+the work is reviewed once, its clear-cut findings go to one task-builder fix, whose commit
+alone is reviewed then, and the user sees what is left: a fresh review of the whole work finds
+something new every time, so it never runs in a loop until clean. At every checkpoint a `roadmap:checkpoint-reviewer` subagent
 (`agents/checkpoint-reviewer.md`) compares the work since the previous checkpoint with the spec
 and tags each finding `[fix]` or `[ask]`; the build stops at checkpoints that need a human or
 still have findings. Before a plan lands, Claude Code's built-in `code-review` skill reviews
@@ -165,31 +173,41 @@ Contracts that span files. Changing one side means changing the other:
   the plan. A merge may report done with failures that also exist without the merge, named in
   `NOTES`. Review feedback that starts with `Findings of the automatic review:` or `Findings of
   the automatic code review:` is checked, not obeyed (task-builder's "Checking review
-  findings"): it reproduces each finding first, fixes only what reproduces and names the rest
-  in `NOTES`.
+  findings"): it reproduces each finding first, fixes only what reproduces, also where the
+  plan's work breaks the same rule elsewhere, names the rest in `NOTES`, and leaves a comment
+  or test where a finding that didn't reproduce would be reported again. The coordinator keeps
+  a fix's `NOTES` as its `notes`: a later finding that matches one a fix declined is set
+  aside, goes to the user and starts no fix.
 - **Coordinator ↔ checkpoint-reviewer.** At every checkpoint, automatic ones too (SKILL.md
   checkpoint step 3), the coordinator passes exactly: id, title, plan file, roadmap file,
   `heading`, the todo's worktree, the spec file or none, the commits since the previous
   checkpoint, each with its task's id and `heading`, and of the checkpoint's fixes, each with
   the fix's id and the checkpoint's `heading`, each fix's feedback, and whether the
-  checkpoint is the plan's last step. `agents/checkpoint-reviewer.md` takes a task's text
+  checkpoint is the plan's last step; to review a fix, only that fix's commit, with its id and
+  the checkpoint's `heading`, its feedback and the earlier review, whose `[ask]` findings
+  the report carries over ("Reviewing a fix"). `agents/checkpoint-reviewer.md` takes a task's text
   from the heading given with its commits, reads the files and runs git in the worktree it
   is given, whatever directory it starts in, changes nothing and ends with the sections
   `Missing` / `Not asked for` / `Looks wrong`, numbered straight through, each finding
   tagged `[fix]` (clear-cut) or `[ask]` (a judgement for the user), and a `SUMMARY` line
   that includes `<n> to fix, <n> to ask`. The coordinator stores that report as the
   checkpoint's `review`, sends the `[fix]` findings to a task-builder fix (checkpoint step 4,
-  at most two automatic rounds) and passes the findings the user names to the user's fix.
+  one automatic fix while the checkpoint has none, whose commit alone is reviewed next; what
+  that review finds goes to the user) and passes the findings the user names to the user's
+  fix.
   At the plan's last step it checks the whole spec: one spec per plan.
 - **Coordinator ↔ the built-in `code-review`.** Before a plan lands (SKILL.md "Reviewing a
   plan"), the coordinator invokes Claude Code's bundled `code-review` skill with the Skill
   tool: name exactly `code-review` (never a plugin's `<plugin>:code-review`), arguments
-  `high <base>...roadmap/<slug>`, never `--fix` or `--comment`, never `max` or `ultra`. After
-  the update that range is the plan's work: the earlier plans are in the base. It runs as a
+  `high <base>...roadmap/<slug>` for the plan's work and, after a fix, `high <the fix's full
+  commit hash>` (read with `git show --first-parent`), never `--fix` or `--comment`, never
+  `max` or `ultra`. After the update that range is the plan's work: the earlier plans are in
+  the base. It runs as a
   forked agent in the background: the call returns at once and the result arrives as a task
   notification. The result has one line per finding, `<file>:<line> —
   important|pre_existing|nit — <what's wrong and the failure>. Fix: …`, `[security]` tagged,
-  or exactly `(none)`. Every `important` finding counts as `[fix]`. The skill is not in this
+  or exactly `(none)`. Every `important` finding counts as `[fix]`: the plan's work gets
+  one automatic fix, and what the review of its commit finds goes to the user. The skill is not in this
   repository, and its output format is taken from what Claude Code's skill prints, not from a
   documented interface, and checked by no test; in the desktop app it reports its findings
   through a tool rather than as text lines. When Claude Code changes its arguments or output,
@@ -236,16 +254,17 @@ Contracts that span files. Changing one side means changing the other:
   removing the worktree), `synced_at`, `ignored`, `steps`, `landed` (the merge commit of the
   last `land`), while a merge waits for its task-builder `unverified_merge`, and before a plan
   lands `land_review` (the code review's result), `land_fixes` (`{"id", "feedback", "status",
-  "summary", "commit"}`, `"auto": true` for an automatic fix; `land` puts one line per entry
-  into its merge message) and `land_approved` (the user said to land it as it is). `land`
+  "summary", "notes", "commit"}`, `"auto": true` for the automatic fix, `"reviewed": true`
+  once a review covered its commit; `land` puts one line per entry into its merge message) and `land_approved` (the user said to land it as it is). `land`
   removes all three and sets `landed` on the steps it recorded; `set` and `edit` refuse to
   change a step with `landed`. `update` removes `land_review` and `land_approved` whenever it
   changes the branch, unless it brought in planning files only. `todo` is the build's name,
   kept when the line is renumbered. The coordinator sets these through `state.py edit`, so
   `edit` must allow them, and reads what `show` doesn't print through `state.py get`, never the
   file. A checkpoint carries its `review` and `fixes`, each `{"id", "feedback", "status",
-  "summary", "commit"}` with the id `<checkpoint-id>-fix<n>` and `"auto": true` for an
-  automatic fix, which is how the rounds are counted. A landing fix's id is
+  "summary", "notes", "commit"}` with the id `<checkpoint-id>-fix<n>`, `"auto": true` for
+  the automatic fix and `"reviewed": true` once a review covered its commit: a last fix that
+  reported done with a commit and lacks it is reviewed next. A landing fix's id is
   `<todo>-<k>-fix<n>`, k the landing plan's place in `plans`: `claim` adds new plans after the
   others, so a plan keeps its place. Written only by `state.py`. Documented in SKILL.md ("The
   state"). Read by `scripts/session_label.py` (owner, step statuses, `landed`). The 1.x shared

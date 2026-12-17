@@ -1,5 +1,54 @@
 # Changelog
 
+## 2.2.0 (2026-12-17)
+
+Review rounds converge. Each automatic round was a fresh review of the whole work, built to
+surface findings for a person, so every round found something new and few builds got to a
+clean review.
+
+- One review, one fix, one review of the fix. At a checkpoint and before a plan lands, the
+  work is reviewed once, its clear-cut findings get one automatic fix, and the review after
+  it gets that fix's commit alone: `checkpoint-reviewer`, given the earlier review, checks
+  that the fix answers its findings completely without breaking the spec and carries the
+  earlier `[ask]` findings over; `code-review` gets `high <the fix's full commit hash>`,
+  for which a bug in the plan's other code is `pre_existing`. What that review finds goes
+  to the user. This replaces up to two automatic rounds. A fix the user asks for has its
+  commit reviewed the same way, its findings go to the user too, and it no longer starts the
+  automatic rounds again: the automatic fix runs only while a checkpoint or landing has no
+  fix. The user sees every fix so far.
+- task-builder fixes the class, not the instance: for each finding that reproduces it names
+  the rule broken (a spec line, an invariant of the code), looks through the plan's work for
+  other places that break it the same way and fixes those too, each with a test, preferring
+  one fix that makes the rule hold by construction (one check every path goes through, an
+  allowlist rather than a blocklist), and names them in `NOTES`. "Keep the change small"
+  is gone.
+- Declined findings don't come back as rounds. Where a finding doesn't reproduce, task-builder
+  leaves a short comment at the spot, or a test that pins the behaviour, for the next
+  reviewer. A finding that matches one a fix of the same checkpoint or plan declined (same
+  file, same claim, named in its `NOTES`) is set aside: it goes to the user and starts no
+  fix, and a review left with only such findings counts as having none.
+- `checkpoint-reviewer` tags a test `[fix]` only when it stands for a named acceptance
+  criterion and doesn't fail when that criterion's main path breaks; a test that misses some
+  other change is `[ask]` at most.
+- State: the entries of a checkpoint's `fixes` and of `land_fixes` get `notes` (the fix's
+  `NOTES`) and `"reviewed": true` once a review has covered their commit; `land_review`
+  is the result of the last review, of the plan's work or of a fix. In a build of 2.1 that
+  is still under way, a last fix without `reviewed` has its commit reviewed once more.
+
+A clear handover in `/roadmap:create-spec` and `/roadmap:create-plan`.
+
+- Every run ends with three lines, also a run that stops early or writes nothing: **Done**
+  (the spec or plan written, the todo's mark, or why nothing changed), **Next** (the one
+  command to run now, with the todo's number and the roadmap argument given, such as
+  `/roadmap:create-plan 58` after a spec, `/roadmap:auto-build 58` once every spec of the
+  todo has a plan, `/roadmap:fix-roadmap` for a roadmap it can't use) and **Roadmap** (the
+  todos left by mark, or that nothing is left to spec, plan or build).
+- `/roadmap:create-plan` asks with the `AskUserQuestion` dialog too: the plan's approval
+  (`Approve`, `Revise`) together with its own doubts about the slicing and the dependencies,
+  and what the spec leaves open for the user. In both skills a turn that waits for the user
+  ends with the dialog, never with a question in prose.
+- `/roadmap:create-spec` without a todo number says so, and hands over, when no todo is open.
+
 ## 2.1.1 (2026-12-16)
 
 - `/roadmap:create-spec` asks its questions with Claude Code's `AskUserQuestion` dialog: the

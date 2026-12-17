@@ -97,10 +97,21 @@ are claims to check, not orders:
    for a missing criterion the test that shows it missing. For a test said to be unable to
    fail, break the code it covers for a moment and watch it still pass; for code the spec
    excludes or a design decision not followed, find the lines that show it.
-2. Fix only what reproduces, as "How to build" does: the failing test is its RED. Keep the
-   change small and in the existing structure.
-3. A finding that doesn't reproduce, or whose fix would change what the spec says, is not
-   fixed: name it in NOTES with the reason, and leave no failing test of yours for it.
+2. A finding names one case; fix the class. For each finding that reproduces, name the rule
+   it breaks: a line of the spec (a contract, a success criterion, a boundary) or an
+   invariant of the code. Then look through the code this plan wrote or changed for other
+   places that break that rule the same way: the other forms of the same input, the other
+   paths into the same state, the cases next to the one named. Reproduce each one you find
+   as a finding of its own.
+3. Fix what reproduces, as "How to build" does: each failing test is its RED. Prefer one fix
+   that makes the rule hold by construction, such as a check at the one place every path
+   goes through, or an allowlist of what is valid rather than a blocklist of what was found
+   invalid, over one fix per case. Keep the change in the existing structure. Name in NOTES
+   each rule and the other places you found that broke it.
+4. A finding that doesn't reproduce, or whose fix would change what the spec says, is not
+   fixed: name it in NOTES with the reason, and leave no failing test of yours for it. Where
+   the code looks wrong but isn't, so that the next reviewer would report it again, leave a
+   short comment at the spot that says why, or a test that pins the behaviour.
 
 Report "done" when every finding that reproduced is fixed and the full test suite, the compile
 check and the linter pass ("How to build" step 6).

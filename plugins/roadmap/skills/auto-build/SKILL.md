@@ -80,7 +80,8 @@ Each todo has its own state, `.build/state.json` in the todo's worktree:
   plus `kind` and `title` when it means one step only. The sync never adds them again.
 - A finished step also carries its `summary` and the `commit` that recorded it; a
   checkpoint with fixes, its `fixes` list, each `{"id", "feedback", "status", "summary",
-  "commit"}`, with `"auto": true` for a fix of the automatic review, the id being
+  "notes", "commit"}`, with `"auto": true` for the fix of the automatic review and
+  `"reviewed": true` once a review has covered its commit, the id being
   `<checkpoint-id>-fix<n>`, n counting that checkpoint's fixes from 1; a checkpoint approved
   without the user, `"auto_approved": true`. A reviewed checkpoint carries the `review` of
   its last review (see "Checkpoint step"); the sync removes it from an open checkpoint when
@@ -90,10 +91,12 @@ Each todo has its own state, `.build/state.json` in the todo's worktree:
   with `landed` never changes again: `set` and `edit` refuse it.
 - `unverified_merge`: present only while a merge of the base into the todo waits for its
   verification (see "Verifying a merge").
-- `land_review` and `land_fixes`: the result of the code review before a plan lands, and the
-  fixes it led to, each `{"id", "feedback", "status", "summary", "commit"}`, with
-  `"auto": true` for a fix of the review's findings, the id being `<todo>-<k>-fix<n>`, k the
-  plan's place in `plans` and n counting the fixes of that landing from 1; `land_approved`:
+- `land_review` and `land_fixes`: the result of the last code review before a plan lands,
+  of the plan's work or of a fix, and the fixes, each `{"id", "feedback", "status",
+  "summary", "notes", "commit"}`, with `"auto": true` for the fix of the review's findings
+  and `"reviewed": true` once a review has covered its commit, the id being
+  `<todo>-<k>-fix<n>`, k the plan's place in `plans` and n counting the fixes of that
+  landing from 1; `land_approved`:
   `true` once the user said to land the plan as it is (see "Reviewing a plan"). `state.py land`
   removes all three. `state.py update` removes `land_review` and `land_approved` whenever it
   changes the branch with more than planning files (see "Branches and worktrees"), and the sync
@@ -626,11 +629,17 @@ run, answer and keep the build going: their reports still arrive.
 
 Every checkpoint is reviewed, automatic ones too: a `checkpoint-reviewer` compares the work
 since the previous checkpoint with the spec and the plan and tags each finding `[fix]`,
-clear-cut, or `[ask]`, a judgement for the user. A task-builder fixes the `[fix]` findings
-without asking, in up to two automatic rounds; the user sees only what is left. The automatic
-rounds count from the last fix the user asked for: they are the entries with `"auto": true`
-at the end of the checkpoint's `fixes`, after the last entry without it. Read a step's
-`review`, `fixes`, `commit` and `heading` with `state.py get <todo> <id>`.
+clear-cut, or `[ask]`, a judgement for the user. The work is reviewed once, a task-builder
+fixes its `[fix]` findings without asking, once, and the reviewer then checks that fix's
+commit alone; the user sees what is left. A fresh review of the whole work finds something
+new every time, so none runs after a fix. A fix the user asks for has its commit reviewed
+the same way. Read a step's `review`, `fixes`, `commit` and `heading` with `state.py get
+<todo> <id>`.
+
+A finding is **set aside** when it matches one that a fix of this checkpoint, or of an
+earlier checkpoint of its plan, declined: the same file and the same claim, which the fix's
+`notes` name with the reason. It starts no fix and goes to the user with the rest; a
+`review` whose findings are all set aside counts as having none.
 
 1. Read the step's text from its plan. If its heading is no longer there, sync first.
 2. Decide whether the checkpoint needs a human. It does when any of its objectives asks for
@@ -638,29 +647,39 @@ at the end of the checkpoint's `fixes`, after the last entry without it. Read a 
    "Review ... with the user"), running the app by hand, or a visual or interactive check.
    Builds, test runs, sanitizer, formatter and linter runs, size limits, greps and "every
    success criterion has a test" need none. When in doubt, it needs a human.
-3. Unless the checkpoint carries a `review`, have its work compared with its spec: set its
-   status to "running" and spawn the `checkpoint-reviewer` subagent (subagent type
-   `roadmap:checkpoint-reviewer`). Pass only the checkpoint's id, title, plan file, roadmap
-   file and `heading`, the todo's worktree, its spec file (the `spec` link right before its
-   plan in the todo, or none), the commits to review, oldest first: the `commit` of each
-   task finished since the previous checkpoint of its plan, with the task's id and
-   `heading`, and of each of this checkpoint's fixes, with the fix's `id` and the
-   checkpoint's `heading`; then the `feedback` of each fix, with its id, and whether the
-   checkpoint is the last step of its plan. Store its report as the checkpoint's `review`
-   (`state.py edit <todo>`). If there is no commit to review, or the subagent ends without
-   a report, store one line that says so instead.
-4. If the `review` has `[fix]` findings and fewer than two automatic rounds ran, fix them
-   without asking: set the checkpoint's status to "running" and spawn `task-builder` for a
-   fix with id `<checkpoint-id>-fix<n>`, n one more than the entries the checkpoint's
-   `fixes` has, the checkpoint's title, plan file, roadmap file and `heading`, the todo's
-   worktree, and as review feedback the line `Findings of the automatic review:` followed
-   by the text of each `[fix]` finding. When its report arrives, commit the files its FILES
-   line names, if any, as for a task, and add `{"id", "feedback", "status", "summary",
-   "commit", "auto": true}` to the checkpoint's `fixes`. A fix that reports done and names
-   files: remove the `review` and go back to 3. Any other fix (blocked, failed, or done
-   without a file, so there is nothing new to review): keep the `review` and go to 6 with
-   the fix's report. After two rounds, the `[fix]` findings still left go to the user with
-   the `[ask]` ones.
+3. Have the checkpoint reviewed when a review is due: set its status to "running" and spawn
+   the `checkpoint-reviewer` subagent (subagent type `roadmap:checkpoint-reviewer`). Pass
+   only the checkpoint's id, title, plan file, roadmap file and `heading`, the todo's
+   worktree, its spec file (the `spec` link right before its plan in the todo, or none),
+   whether the checkpoint is the last step of its plan, and what is due:
+   - Without a `review`, the checkpoint's work: the commits to review, oldest first, the
+     `commit` of each task finished since the previous checkpoint of its plan, with the
+     task's id and `heading`, and of each of this checkpoint's fixes, with the fix's `id`
+     and the checkpoint's `heading`; then the `feedback` of each fix, with its id. Store
+     its report as the checkpoint's `review` and set `"reviewed": true` on each of its
+     fixes (`state.py edit <todo>`). If there is no commit to review, or the subagent ends
+     without a report, store one line that says so instead.
+   - With a `review`, when the checkpoint's last fix reported done, has a `commit` and is
+     not `reviewed`, that fix: its `commit` alone, with the fix's id and the checkpoint's
+     `heading`, its `feedback`, and the `review` as the earlier review. The report
+     carries the earlier review's `[ask]` findings over: store it as the checkpoint's
+     `review` in place of the earlier one and set `"reviewed": true` on the fix. If the
+     subagent ends without a report, add a line that says so after the earlier `review`
+     instead, and set `reviewed` all the same.
+
+   Otherwise no review is due.
+4. If the `review` has `[fix]` findings that are not set aside and the checkpoint has no
+   fixes yet, fix them without asking: set the checkpoint's status to "running" and spawn
+   `task-builder` for a fix with id `<checkpoint-id>-fix<n>`, n one more than the entries
+   the checkpoint's `fixes` has, the checkpoint's title, plan file, roadmap file and
+   `heading`, the todo's worktree, and as review feedback the line `Findings of the
+   automatic review:` followed by the text of each of those findings. When its report
+   arrives, commit the files its FILES line names, if any, as for a task, and add `{"id",
+   "feedback", "status", "summary", "notes", "commit", "auto": true}` to the checkpoint's
+   `fixes`, `notes` being its NOTES line. A fix that reports done and names files: go back
+   to 3, which reviews its commit. Any other fix (blocked, failed, or done without a file,
+   so there is nothing new to review): go to 6 with the fix's report. Once the checkpoint
+   has a fix, the `[fix]` findings of its reviews go to the user with the `[ask]` ones.
 5. A checkpoint that needs no human, with a `review` that has no findings or says there was
    no commit to review, is verified automatically: set its status to "running" and spawn
    `task-builder` as for a task, with the checkpoint's id, title, plan file, roadmap file and
@@ -669,17 +688,17 @@ at the end of the checkpoint's `fixes`, after the last entry without it. Read a 
    names (the ticked boxes and the approval note in the plan) as for a task, with a short
    description, set status "approved" and store the summary, the commit and
    `"auto_approved": true`, and continue with the next step. Tell the user in one line (id,
-   "approved automatically", the number of automatic fixes if there were any, one phrase).
-   Otherwise (blocked or failed) go to 6 and show the subagent's report with the rest. A
-   checkpoint that needs no human but whose `review` left findings, or whose reviewer ended
-   without a report, is not verified, since the verification notes an automatic approval in
-   the plan: it goes to 6.
+   "approved automatically", the number of fixes if there were any, the findings set aside
+   if there are any, one phrase). Otherwise (blocked or failed) go to 6 and show the
+   subagent's report with the rest. A checkpoint that needs no human but whose `review` left
+   findings, or whose reviewer ended without a report, is not verified, since the
+   verification notes an automatic approval in the plan: it goes to 6.
 6. Set its status to "awaiting_review" and show the user:
    - what to verify (the step's text); for a checkpoint that needs no human and was not
      verified, that it stops for the review and that "verify it" runs its checks;
-   - the automatic fixes since the last fix the user asked for, one line each (id, one
-     phrase, and the findings it did not fix and why, from its NOTES);
-   - the `review` as it is: it holds the findings left;
+   - every fix of the checkpoint, one line each (id, automatic or asked for, one phrase,
+     and the findings it did not fix and why, from its `notes`);
+   - the `review` as it is: it holds the findings left; say which are set aside;
    - the tasks finished since the previous checkpoint of its plan, and the todo's worktree,
      where the work is to be run and looked at;
    - the command `git show <commits>` with the `commit` of each of those steps and of this
@@ -692,8 +711,7 @@ at the end of the checkpoint's `fixes`, after the last entry without it. Read a 
    - Approval: set status "approved" and continue with the next step.
    - Change requests: spawn `task-builder` for a fix as in 4, with as review feedback the
      user's words followed by the text of each `review` finding they name. Record it and go
-     on as in 4, but add its entry to `fixes` without `"auto"`: the automatic rounds count
-     again from none.
+     on as in 4, but add its entry to `fixes` without `"auto"`.
    - A request to verify it: verify it as in 5, whatever its `review` says.
    - A request to review it again: remove its `review` and go back to 3.
    - Questions: answer them. The checkpoint stays open until the user approves.
@@ -812,65 +830,80 @@ Before a plan lands, Claude Code's built-in `code-review` skill reviews its work
 branch since its base, which has the todo's earlier plans already. A plan whose last step is
 a checkpoint had its work compared with the whole spec there (`checkpoint-reviewer` at the
 plan's last step); a plan whose last step is no checkpoint had not, and this review doesn't
-make up for it: it is about the code only. It reports only bugs the change introduces, each
-with a concrete failure, so every finding counts as `[fix]`: a task-builder fixes them
-without asking, in up to two automatic rounds, and the user sees only what is left. Landing
-the plan, below, means going on with "Landing a plan" step 4.
+make up for it: it is about the code only. It reports bugs the change introduces, each with
+a concrete failure, so every finding counts as `[fix]`. The plan's work is reviewed once, a
+task-builder fixes its findings without asking, once, and that fix's commit alone is
+reviewed then; the user sees what is left. The review is built to surface findings for a
+person to sift, and a fresh review of the whole work finds something new every time, so none
+runs after a fix. A fix the user asks for has its commit reviewed the same way. Landing the
+plan, below, means going on with "Landing a plan" step 4.
 
 The review's result has one line per finding, `<file>:<line> — important|pre_existing|nit —
 <what's wrong and the concrete failure>. Fix: <…>`, security findings tagged `[security]`,
 and reads exactly `(none)` when nothing qualifies. Its findings are the `important` lines; a
-`pre_existing` or `nit` line, which some models report, is not the plan's to fix. A result
-lets the plan land when it is `(none)`, a list whose lines are all `pre_existing` or `nit`,
-or the line that says the skill was not available.
+`pre_existing` or `nit` line, which some models report, is not the plan's to fix. A finding
+is **set aside** when it matches one that a fix of this plan declined, of its checkpoints'
+`fixes` or of `land_fixes`: the same file and the same claim, which the fix's `notes` name
+with the reason. It starts no fix and goes to the user with the rest. A result lets the plan
+land when it is `(none)`, a list with no `important` line that is not set aside, or the
+line that says the skill was not available.
 
-The state keeps the result as `land_review` and the fixes in `land_fixes`, each `{"id",
-"feedback", "status", "summary", "commit"}`, with `"auto": true` for a fix of the review's
-findings; the merge message of `land` lists them. Read them with `state.py get <todo>
-land_review` and `state.py get <todo> land_fixes`. The automatic rounds count from the last
-fix the user asked for: they are the entries with `"auto": true` at the end of `land_fixes`,
-after the last entry without it. `update` removes `land_review` whenever it changes the
-branch with more than planning files, the sync when it adds or reopens a step of the current
-plan, and `land` once the plan has landed, so what lands is always what was reviewed;
-`land_approved`, the user's word to land the plan as it is, goes the same way.
+The state keeps the result of the last review as `land_review` and the fixes in
+`land_fixes`, each `{"id", "feedback", "status", "summary", "notes", "commit"}`, with
+`"auto": true` for the automatic fix and `"reviewed": true` once a review has covered its
+commit; the merge message of `land` lists the fixes. Read them with `state.py get <todo>
+land_review` and `state.py get <todo> land_fixes`. `update` removes `land_review` whenever
+it changes the branch with more than planning files, the sync when it adds or reopens a step
+of the current plan, and `land` once the plan has landed, so what lands is always what was
+reviewed; `land_approved`, the user's word to land the plan as it is, goes the same way.
 
 1. If the state has `land_approved` (`state.py show` flags `land approved`), land the plan
-   without a review. If it has a `land_review` (an earlier run stored it, such as before a
-   /clear), land the plan when it lets the plan land; otherwise go to 3. Without either, invoke
-   the built-in skill with the Skill tool, in the todo's worktree, where the session is: name
-   `code-review`, arguments `high <base>...roadmap/<slug>`. After the update the base is an
-   ancestor of the branch, so this is the work the todo has not landed yet: the plan's. It must
-   be Claude Code's bundled `code-review`, never a plugin's `<plugin>:code-review`; never pass
-   `--fix` or `--comment` (fixes go through task-builder and your commits), nor the level `max`
-   or `ultra`. It runs in the background: the Skill call returns at once, saying it was
-   launched, and the result arrives later as a task notification. Wait for it before anything
-   else, then store it as `land_review` (`state.py edit <todo>`). If the Skill tool has no
-   `code-review` (the user turned Claude Code's bundled skills off with
-   `disableBundledSkills`), tell the user so in one line, store that line as `land_review` and
-   land the plan without the code review.
+   without a review. Otherwise, when a review is due, invoke the built-in skill with the
+   Skill tool, in the todo's worktree, where the session is: name `code-review`, arguments
+   `high <target>`.
+   - Without a `land_review`, the plan's work: the target `<base>...roadmap/<slug>`. After
+     the update the base is an ancestor of the branch, so this is the work the todo has not
+     landed yet: the plan's, with its fixes so far. Store the result as `land_review` and
+     set `"reviewed": true` on each entry of `land_fixes` (`state.py edit <todo>`).
+   - With a `land_review`, when the last entry of `land_fixes` reported done, has a
+     `commit` and is not `reviewed`, that fix: the target is its full hash, `git rev-parse
+     <commit>` in the worktree, since a short hash of digits only reads as a pull request
+     number. `code-review` reads a commit with `git show --first-parent`, so a bug in the
+     plan's other code counts as `pre_existing`. Store the result as `land_review` in place
+     of the earlier one and set `"reviewed": true` on that entry.
+
+   It must be Claude Code's bundled `code-review`, never a plugin's `<plugin>:code-review`;
+   never pass `--fix` or `--comment` (fixes go through task-builder and your commits), nor
+   the level `max` or `ultra`. It runs in the background: the Skill call returns at once,
+   saying it was launched, and the result arrives later as a task notification. Wait for it
+   before anything else. If the Skill tool has no `code-review` (the user turned Claude
+   Code's bundled skills off with `disableBundledSkills`), tell the user so in one line,
+   store that line as `land_review` and land the plan without the code review. When no
+   review is due, the `land_review` an earlier run stored (such as before a /clear) decides.
 2. A result that lets the plan land: land it without asking. Tell the user in one line
-   (todo, plan, "code review clean", the number of automatic fixes, the `pre_existing` and
-   `nit` lines if there are any, and, if the plan's last step is no checkpoint, that its
-   work got no comparison with the whole spec).
-3. Findings, and fewer than two automatic rounds ran: spawn `task-builder` for a fix with id
-   `<todo>-<k>-fix<n>`, k the place of the plan that lands in the build's `plans` (`state.py
-   get <todo> plans`, counting from 1) and n one more than the entries `land_fixes` has, the
-   todo's worktree, the plan file of the plan that lands, the roadmap file, no title and no
-   heading, and as review feedback the line `Findings of the automatic code review:` followed
-   by the findings. When its report arrives, commit the files its FILES line names, if any,
-   with `state.py commit <todo>`, and append its entry with `"auto": true` to `land_fixes`. A
-   fix that reports done and names files: remove `land_review` and go back to 1. Any other fix
+   (todo, plan, "code review clean", the number of fixes, the findings set aside and the
+   `pre_existing` and `nit` lines if there are any, and, if the plan's last step is no
+   checkpoint, that its work got no comparison with the whole spec).
+3. Findings, and `land_fixes` has no entry yet: spawn `task-builder` for the automatic fix,
+   with id `<todo>-<k>-fix<n>`, k the place of the plan that lands in the build's `plans`
+   (`state.py get <todo> plans`, counting from 1) and n one more than the entries
+   `land_fixes` has, the todo's worktree, the plan file of the plan that lands, the roadmap
+   file, no title and no heading, and as review feedback the line `Findings of the automatic
+   code review:` followed by the findings that are not set aside. When its report arrives,
+   commit the files its FILES line names, if any, with `state.py commit <todo>`, and append
+   its entry with `"auto": true` to `land_fixes`, `notes` being its NOTES line. A fix that
+   reports done and names files: go back to 1, which reviews its commit. Any other fix
    (blocked, failed, or done without a file): go to 4 with its report. A fix that a /clear
-   interrupted has no entry in `land_fixes` and runs again with the same id; the files it left
-   uncommitted in the worktree are treated as those of an interrupted task step (see "Branches
-   and worktrees"): the fix finds them.
-4. Anything else (findings left after two rounds, or a result that is no list of findings
-   because the review failed): stop before landing (see "Stopping"). Show the user the
-   result, the automatic fixes since the last fix they asked for, one line each (id, one
-   phrase, and the findings it did not fix and why, from its NOTES), the command
-   `git show <commits>` with the `commit` of each fix in `land_fixes`, and the todo's
-   worktree, where the work is to be run and looked at. Then end your turn. When the user
-   replies:
+   interrupted has no entry in `land_fixes` and runs again with the same id; the files it
+   left uncommitted in the worktree are treated as those of an interrupted task step (see
+   "Branches and worktrees"): the fix finds them.
+4. Anything else (findings once `land_fixes` has an entry, those of a fix's review
+   included, or a result that is no list of findings because the review failed): stop
+   before landing (see "Stopping"). Show the user the result, which findings are set aside
+   and why, every fix in `land_fixes`, one line each (id, automatic or asked for, one
+   phrase, and the findings it did not fix and why, from its `notes`), the command `git
+   show <commits>` with the `commit` of each fix in `land_fixes`, and the todo's worktree,
+   where the work is to be run and looked at. Then end your turn. When the user replies:
    - "Land it": set the state's `land_approved` to `true` (`state.py edit <todo>`) and land
      the plan. While it is set, step 1 skips the review, also when `land` sends you back to
      "Landing a plan" step 2 and after a /clear; once an `update` that changes the branch
@@ -878,7 +911,7 @@ plan, and `land` once the plan has landed, so what lands is always what was revi
      plan has removed it, the review runs again.
    - Change requests: spawn `task-builder` for a fix as in 3, with as review feedback the
      user's words followed by the findings they name. Record it and go on as in 3, but
-     append its entry without `"auto"`: the automatic rounds count again from none.
+     append its entry without `"auto"`.
    - Questions: answer them. The plan stays unlanded until the user says to land it.
 
 ## Keep the coordinator lean

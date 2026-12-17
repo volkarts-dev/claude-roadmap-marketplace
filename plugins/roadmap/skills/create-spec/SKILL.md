@@ -32,12 +32,13 @@ that /roadmap:fix-roadmap brings the roadmap into shape, and stop.
 
 - A named todo is the one whose `number`, letters left out, is the number named. If there is
   none, say so and stop. If it has a spec already, say so and ask whether to write another one
-  for it.
+  for it; on no, stop.
 - A new todo: add the line `<n>. [ ] <short title>` at the end of the TODOs section, the title a
   few words from the description, `<n>` one more than the highest number in the TODOs section
   and in the done roadmap (letters in a number don't count). Then spec it as below; the
   description is what it asks for.
-- Without either, take the first todo whose `mark` is `" "` (open, `[ ]`).
+- Without either, take the first todo whose `mark` is `" "` (open, `[ ]`). If there is none,
+  say so and stop.
 
 If the todo has a `problem` (no number, or one another todo has too), tell the user to run
 /roadmap:fix-roadmap, which numbers the todos, and stop: the spec's file name needs the number.
@@ -50,7 +51,9 @@ know only the repository: whatever one of them would have to guess belongs in th
 
 Ask every question of this skill, in the interview and outside it, with the `AskUserQuestion`
 tool: the user answers in a dialog, picking an option or typing an answer of their own. This
-skill is your instruction to use that tool here.
+skill is your instruction to use that tool here. A turn that waits for the user ends with this
+dialog, never with a question in prose; the run's last turn ends with the handover ("Handing
+over").
 
 - At most four questions per call; more take several calls, one after another.
 - Each question stands on its own, since the dialog can hide what you wrote before it: it names
@@ -128,3 +131,28 @@ The roadmap update is part of writing the file. It is never a separate step wait
 approval, and no turn ends with a spec file the roadmap does not link. If a written draft still
 awaits review, link it anyway: the review changes the file, and a rejected draft loses its file
 and its link.
+
+## Handing over
+
+End every run with a handover, the last lines of your final reply, also a run that stops early
+or writes no spec: the user reads there what the run did, whether the work is done and what to
+run next. Write it from `roadmap.py todos --roadmap <roadmap>`, run again once the roadmap is
+updated. A command it names carries the roadmap argument the user gave, if any, before the
+number. Three list items:
+
+- **Done:** each spec written, by path, and the todo's number and mark; or `Nothing changed`
+  and why: the reason it stopped, or the draft not approved, its file and link removed.
+- **Next:** one command, in backticks, and what it does:
+  - a spec written: `/roadmap:create-plan <n>`, which plans the todo's first spec without a
+    plan, one spec per run;
+  - a roadmap without a TODOs section, or a todo with a `problem`: `/roadmap:fix-roadmap`;
+  - `roadmap.py path` refused: what to correct, such as the path given;
+  - a draft not approved, or an interview the user broke off: `/roadmap:create-spec <n>`,
+    which starts again;
+  - nothing to spec (no open todo, a number no todo has, no other spec wanted): the first that
+    applies of `/roadmap:create-plan <n>` for the first `[s]` todo, `/roadmap:auto-build`
+    when a todo is `[p]`, and `/roadmap:create-spec <description>`, which adds a todo.
+- **Roadmap:** the todos of the TODOs section by mark, with their numbers, such as `59, 61
+  open · 58 specified · 57 planned · 60 in review`. With none open, specified or planned, say
+  plainly that nothing is left to spec, plan or build, and name the todos in review, which
+  /roadmap:auto-build lands; with no todo at all, that the roadmap is done.

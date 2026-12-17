@@ -20,6 +20,13 @@ can build the same repository at once, each on the todos it claims.
 A todo number may carry letters, as in `F58` or `f58`: the number counts. A path argument may
 start with `@`.
 
+`/roadmap:create-spec` and `/roadmap:create-plan` ask their questions, the approval of a spec
+or plan included, in Claude Code's question dialog. Every run of them ends with a handover of
+three lines: what it did (the file written, the todo's mark, or why nothing changed), the one
+command to run next, such as `/roadmap:create-plan 58` after a spec or `/roadmap:auto-build
+58` once every spec of the todo has a plan, and the todos left on the roadmap by mark, or that
+nothing is left to spec, plan or build.
+
 ## The roadmap
 
 Without a path, the roadmap is the one your project's `CLAUDE.md` names, else
@@ -122,29 +129,42 @@ project's `.gitignore` ignore them.
 ## How the work is reviewed
 
 The review is mostly automatic: findings that are clear-cut are fixed without asking, and you
-see only what needs a judgement. It looks at the work twice.
+see only what needs a judgement. It looks at the work twice, and each time the same way: the
+work is reviewed once, its clear-cut findings get one fix, and that fix's commit alone is
+reviewed then; what this last review finds comes to you. A fresh review of the whole work
+finds something new every time, so it never runs in a loop until clean.
 
 - At every checkpoint, automatic ones too, `roadmap:checkpoint-reviewer` compares the work
   since the previous checkpoint with the spec and the plan, and at a plan's last checkpoint
   with the whole spec. It catches the wrong work before later tasks build on it. Each
   finding is tagged `[fix]` (a criterion missing, something the spec excludes, a
-  contradicted design decision, a test that could not fail) or `[ask]` (behavior nobody
-  asked for, a spec that looks wrong, anything unsure). A task-builder fixes the `[fix]`
-  findings, up to two rounds, and the review runs again after each. A checkpoint of
+  contradicted design decision, a test of a criterion that doesn't fail when the criterion's
+  main path breaks) or `[ask]` (behavior nobody asked for, a spec that looks wrong, anything
+  unsure). A task-builder fixes the `[fix]` findings, and the reviewer then checks only that
+  fix: whether it answers its findings completely without breaking the spec. A checkpoint of
   automated checks is approved without you once nothing is left; any other checkpoint, or
-  one with findings left, stops for you with the automatic fixes made and the findings left.
+  one with findings left, stops for you with the fixes made and the findings left.
   A plan whose last step is no checkpoint never has its work compared with the whole spec:
   the build says so when it shows the plan's steps and when the plan lands.
   `/roadmap:create-plan` ends every plan with a checkpoint.
 - Before a plan lands, Claude Code's built-in `code-review` skill reviews the plan's work on
-  the todo's branch for bugs the change introduces. Its findings are fixed the same way, up to
-  two rounds. With nothing left, the plan lands without asking; otherwise the build stops
+  the todo's branch for bugs the change introduces. Its findings get one fix the same way,
+  and `code-review` then reviews that fix's commit alone. With nothing left, the plan lands
+  without asking; otherwise the build stops
   before landing and shows you the findings, and you say "land it" or ask for changes. "Land
   it" holds, also across `/clear`, until the branch or the plan's steps change. The merge
   commit lists these fixes after the steps.
 
+A fix you ask for is reviewed the same way, by its commit, and what that review finds comes
+back to you; the build lists every fix a checkpoint or plan has had so far.
+
 A task-builder that gets findings of an automatic review treats them as claims: it
 reproduces each one first, fixes only what reproduces and names the rest, with the reason.
+For each finding it fixes, it names the rule broken and looks through the plan's work for
+other places that break it the same way, preferring one fix that makes the rule hold
+everywhere over one fix per case. Where a finding doesn't reproduce, it leaves a comment or a
+test at the spot for the next reviewer; a later finding that repeats one a fix declined is
+shown to you and starts no fix.
 
 The code review needs Claude Code's bundled skills: with `disableBundledSkills` on, the
 build says so and lands each plan without it. A skill of your own named `code-review` in
