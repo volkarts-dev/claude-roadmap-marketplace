@@ -100,12 +100,18 @@ roadmap link outside the plans directory, or in the layout of roadmap 2.0 (`plan
 `plans/done/` beside the roadmap, `docs/done/`), into it, fixing the links to them; 2.0's done
 roadmap, `docs/done/<roadmap file name>`, becomes or joins `old_roadmap.md`.
 
-`create-spec` and `create-plan` ask every question with the `AskUserQuestion` tool (their
-"Asking the user"), the approval of a spec or plan included, so that a turn waiting for the user
-ends with the dialog, and end every run, also one that stops early, with a handover ("Handing
-over"): what changed, the one command to run next and the todos left by mark, or that nothing
-is left to spec, plan or build. The commands it names use the other skills' arguments and what
-they pick without one: changing those means changing the handover.
+Every skill asks with the `AskUserQuestion` tool, so that a turn waiting for the user ends with
+the dialog: `create-spec`, `create-plan` and `auto-build` every question (their "Asking the
+user"), the approval of a spec or plan and every stop of the build included, `fix-roadmap` the
+restructure ("Restructuring"). `create-plan` asks what the plan decides that only the user can
+before it shows the tasks ("Questions"). `auto-build` asks only once it has stopped, with no
+subagent running, and names the options at each place it stops (`Retry` and `Stop` where it
+names none). Every skill ends every run, also one that stops early, with a handover ("Handing
+over"): after a rule, a bold status line `✓ /roadmap:<skill> finished:` or `✗
+/roadmap:<skill> stopped:` and a few words, then what changed (`auto-build`: the plans
+landed), the one command to run next and the todos left by mark, or that nothing is left to
+spec, plan or build. The commands it names use the other skills' arguments and what they pick
+without one: changing those means changing the handovers.
 
 `auto-build` (`skills/auto-build/SKILL.md`) is a coordinator that never implements anything
 itself. It hands each task to a fresh `roadmap:task-builder` subagent (`agents/task-builder.md`),

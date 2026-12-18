@@ -20,12 +20,17 @@ can build the same repository at once, each on the todos it claims.
 A todo number may carry letters, as in `F58` or `f58`: the number counts. A path argument may
 start with `@`.
 
-`/roadmap:create-spec` and `/roadmap:create-plan` ask their questions, the approval of a spec
-or plan included, in Claude Code's question dialog. Every run of them ends with a handover of
-three lines: what it did (the file written, the todo's mark, or why nothing changed), the one
-command to run next, such as `/roadmap:create-plan 58` after a spec or `/roadmap:auto-build
-58` once every spec of the todo has a plan, and the todos left on the roadmap by mark, or that
-nothing is left to spec, plan or build.
+Every command asks its questions in Claude Code's question dialog: `/roadmap:create-spec` its
+interview, `/roadmap:create-plan` the decisions the plan makes that only you can, such as where
+you want to look at the work yourself, `/roadmap:auto-build` at every stop (a checkpoint, a
+blocked task, findings before landing, new steps to confirm), `/roadmap:fix-roadmap` a
+restructure, and `/roadmap:create-spec` and `/roadmap:create-plan` the approval of the spec or
+plan. Every run ends with a handover: a bold line `✓ /roadmap:<command> finished: …` or `✗
+/roadmap:<command> stopped: …`, then what it changed (the file written and the todo's mark,
+the plans landed, the commits), the one command to run next, such as `/roadmap:create-plan
+58` after a spec or `/roadmap:auto-build 58` once every spec of the todo has a plan, and the
+todos left on the roadmap by mark, or that nothing is left to spec, plan or build. A reply
+without that line is not the end: the command waits for your answer in the dialog.
 
 ## The roadmap
 
@@ -151,7 +156,8 @@ finds something new every time, so it never runs in a loop until clean.
   the todo's branch for bugs the change introduces. Its findings get one fix the same way,
   and `code-review` then reviews that fix's commit alone. With nothing left, the plan lands
   without asking; otherwise the build stops
-  before landing and shows you the findings, and you say "land it" or ask for changes. "Land
+  before landing, shows you the findings and asks: land it, fix the findings, or stop; or
+  type the changes you want. "Land
   it" holds, also across `/clear`, until the branch or the plan's steps change. The merge
   commit lists these fixes after the steps.
 

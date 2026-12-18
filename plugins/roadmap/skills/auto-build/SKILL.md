@@ -274,11 +274,13 @@ refused the same way, and so on.
 `state.py claim` also refuses (exit status 2) a branch without a worktree that has commits
 its base lacks, printing `not claimed: the branch roadmap/<slug> exists without a worktree,
 <n> commits ahead of <base>`, such as a branch left after its worktree was removed by hand.
-Tell the user; claim again with `--take-over`, which builds on that branch, only when they
-say so, or let them delete the branch first.
+Ask the user (see "Asking the user"): `Build on it`, which claims again with `--take-over`
+and builds on that branch, `Retry`, which claims again once they have deleted the branch,
+and `Skip`, which leaves the todo unclaimed.
 
-`state.py claim` also refuses (exit status 2) a todo whose holder is live or foreign. Tell
-the user who holds it, and claim again with `--take-over` only when they say so: the
+`state.py claim` also refuses (exit status 2) a todo whose holder is live or foreign. Ask
+the user, naming who holds it and since when: `Skip`, which leaves the todo to that session,
+recommended for a live holder, and `Take over`, which claims again with `--take-over`: the
 task-builders of a live session may still run in the worktree after the take-over and
 change files there. Claiming a todo whose holder is earlier, stale or free, or taking one
 over, keeps its branch, worktree and state, and sets its "running" steps to "pending";
@@ -466,12 +468,12 @@ at once.
 1. Find the roadmap with `roadmap.py path`, given `--roadmap` with the first argument if it
    ends in `.md`, else with the roadmap the project's CLAUDE.md names, if it names one; the
    first line it prints is the roadmap, `<roadmap>` from then on. If it exits 1, show the user
-   what it said and end your turn. Every other argument names a todo by its current number;
-   letters in it don't count (`F58` and `f58` name 58). Run `state.py init`, then `state.py
-   show`. If `init` refuses because of a roadmap 1.x state, show the user what it said and end
-   your turn. If `roadmap.py todos` exits 1, such as for a roadmap without a TODOs section,
-   show the user what it said, tell them that /roadmap:fix-roadmap brings the roadmap into
-   shape, and end your turn.
+   what it said and hand over (see "Handing over"). Every other argument names a todo by its
+   current number; letters in it don't count (`F58` and `f58` name 58). Run `state.py
+   init`, then `state.py show`. If `init` refuses because of a roadmap 1.x state, show the
+   user what it said and hand over. If `roadmap.py todos` exits 1, such as for a roadmap
+   without a TODOs section, show the user what it said and hand over: /roadmap:fix-roadmap
+   brings the roadmap into shape.
 2. A "running" step of a todo this session holds (`mine`), with no subagent of this
    conversation working on it, belonged to an earlier part of this conversation: set it to
    "pending".
@@ -490,13 +492,13 @@ at once.
      todo: neither its lines (such as "Needs 57" while the TODOs section has a todo 57
      that is not `[x]`) nor its plans' dependency statements name one. If `state.py claim`
      refuses it because another session was faster, take the next one. If no todo is free,
-     say so and end your turn.
+     hand over.
 4. Enter the todo this session builds (see "Entering a todo").
 5. Sync every todo this session holds (step 2). A todo whose steps the state doesn't have
-   yet gets them from this sync, which shows them to the user and waits for their word.
+   yet gets them from this sync, which shows them to the user and asks for their word.
 6. If a checkpoint of the todo this session builds is "awaiting_review" (`state.py show`
-   flags `awaiting review <id>`), it still waits for the user: show it to them again as in
-   step 6 of "Checkpoint step" and end your turn. Their reply goes to its step 7.
+   flags `awaiting review <id>`), it still waits for the user: show it to them and ask again
+   as in step 6 of "Checkpoint step". The answer goes to its step 7.
 
 ## 2. Sync with the roadmap
 
@@ -546,10 +548,12 @@ nothing.
    and moved steps (id and title); for every plan whose dependencies you read, what each of
    its open tasks waits for; and for every plan whose steps you show and whose last step is
    no checkpoint, one line saying that its work gets no comparison with the whole spec,
-   which only a plan's last checkpoint makes. Then end your turn without saving. Once they
-   confirm, apply the changes in one `state.py edit <todo>` and carry on. Add whatever they
-   take out to `ignored`, and put their corrections to the dependencies into `after`,
-   before you apply the rest.
+   which only a plan's last checkpoint makes. Then ask (see "Asking the user") whether to
+   build them so: `Confirm`, recommended, and `Revise`; a typed answer names the steps or
+   plans to take out or the dependencies to correct, and on `Revise` alone, ask what to
+   change. Save nothing before the answer. Once they confirm, apply the changes in one
+   `state.py edit <todo>` and carry on. Add whatever they take out to `ignored`, and put
+   their corrections to the dependencies into `after`, before you apply the rest.
 5. When the changes saved in 3 or 4 add a step to the todo's current plan or make one of
    its steps "pending" again, and the todo's line is `[r]`, the plan is no longer in
    review: `roadmap.py mark <the plan> back --base <base>`. If that exits 1, tell the user
@@ -573,8 +577,9 @@ the roadmap"), or its current plan has steps and every one of them is finished:
 Then land the current plan (see "Landing a plan"): the session goes on with the todo's next
 plan from there, or releases the todo when it has none left. Once it has released the todo:
 with named todos, go on with the next one this session holds (see "Entering a todo"), and
-when none is left, say so in one or two sentences. With none named, claim the next free
-todo (step 1), enter it, sync it and carry on; when no todo is free, say so.
+when none is left, the run is finished: hand over (see "Handing over"). With none named,
+claim the next free todo (step 1), enter it, sync it and carry on; when no todo is free,
+hand over.
 
 ### Which steps are ready
 
@@ -598,11 +603,14 @@ waits for the user. Other sessions go on with their todos meanwhile, in their ow
 This session's build stops when one of its steps or merge verifications is blocked or
 failed, when one of its checkpoints or the review of a plan waits for the user, when a sync
 needs the user's confirmation, and when `update`, `land`, `commit --main` or `roadmap.py`
-needs the user;
-other sessions go on. Start no new step then. Wait for the subagents of this session that
-are still running and record their reports as usual, so a task that reports done is still
-committed; only then tell the user and end your turn. If the user writes while subagents
-run, answer and keep the build going: their reports still arrive.
+needs the user; other sessions go on. Start no new step then. Wait for the subagents of this
+session that are still running and record their reports as usual, so a task that reports
+done is still committed. Only then show the user what stopped the build and ask (see "Asking
+the user"), with the options named where it stopped; where none are named, `Retry`, which
+runs again what stopped the build once the user has dealt with it, and `Stop`. `Stop`, at
+every stop, ends the run with the handover (see "Handing over"): running /roadmap:auto-build
+again resumes where it stopped. If the user writes while subagents run, answer and keep the
+build going: their reports still arrive.
 
 ### Task step
 
@@ -621,9 +629,13 @@ run, answer and keep the build going: their reports still arrive.
    that step's commit brings the rest. Set the step's status to "done" and store the
    summary and the printed commit, if there is one, on it (`state.py edit <todo>`), and go
    on without asking the user.
-4. Otherwise set the status to "blocked" or "failed" and stop the build (see "Stopping");
-   tell the user what the subagent reported. Running /roadmap:auto-build again retries the
-   step.
+4. Otherwise set the status to "blocked" or "failed" and stop the build (see "Stopping"):
+   show the user what the subagent reported and ask with `Retry`, which runs the step again
+   in a fresh task-builder, and `Stop`. When the user's answer settles what the task-builder
+   needs, such as a decision it asked for, add it at the end of the task's text in its plan
+   in the worktree as one line `- Note: <the decision>`, commit the plan with `state.py
+   commit <todo>` and retry: the task-builder reads it there. After `Stop`, running
+   /roadmap:auto-build again retries the step.
 
 ### Checkpoint step
 
@@ -695,7 +707,7 @@ earlier checkpoint of its plan, declined: the same file and the same claim, whic
    verification notes an automatic approval in the plan: it goes to 6.
 6. Set its status to "awaiting_review" and show the user:
    - what to verify (the step's text); for a checkpoint that needs no human and was not
-     verified, that it stops for the review and that "verify it" runs its checks;
+     verified, that it stops for the review and that `Verify it` runs its checks;
    - every fix of the checkpoint, one line each (id, automatic or asked for, one phrase,
      and the findings it did not fix and why, from its `notes`);
    - the `review` as it is: it holds the findings left; say which are set aside;
@@ -705,16 +717,25 @@ earlier checkpoint of its plan, declined: the same file and the same claim, whic
      checkpoint's fixes, oldest first: merges of the base come in between, so a diff from
      one base commit would show what landed on the base too.
 
-   Then end your turn. Don't continue on your own, even if everything looks fine: the
-   checkpoint exists so that a human decides.
-7. When the user replies:
-   - Approval: set status "approved" and continue with the next step.
-   - Change requests: spawn `task-builder` for a fix as in 4, with as review feedback the
-     user's words followed by the text of each `review` finding they name. Record it and go
-     on as in 4, but add its entry to `fixes` without `"auto"`.
-   - A request to verify it: verify it as in 5, whatever its `review` says.
+   Then ask (see "Asking the user") with the options `Approve`; `Fix findings`, when the
+   `review` has findings, which hands those that are not set aside to a fix; `Verify it`,
+   for a checkpoint that needs no human and was not verified; and `Stop`, which ends the run
+   and leaves the checkpoint awaiting review. At a checkpoint that needs a human, recommend
+   none. Never answer for the user or go on without an answer, even if everything looks fine:
+   the checkpoint exists so that a human decides.
+7. When the user answers:
+   - `Approve`, or approval in their words: set status "approved" and continue with the next
+     step.
+   - `Fix findings`, or change requests: spawn `task-builder` for a fix as in 4, with as
+     review feedback the user's words, for `Fix findings` alone `Fix these findings of the
+     review:`, followed by the text of each `review` finding they name, for `Fix findings`
+     each one that is not set aside. Record it and go on as in 4, but add its entry to
+     `fixes` without `"auto"`.
+   - `Verify it`, or a request to verify it: verify it as in 5, whatever its `review` says.
    - A request to review it again: remove its `review` and go back to 3.
-   - Questions: answer them. The checkpoint stays open until the user approves.
+   - `Stop`: hand over (see "Handing over"); the next run asks again (step 1.6).
+   - Questions: answer them, then ask again. The checkpoint stays open until the user
+     approves.
 
 ### Verifying a merge
 
@@ -737,15 +758,18 @@ no step: it gets no entry in `steps`.
    after a clean merge, commit the files its FILES line names, if any, with `state.py
    commit <todo>`. Remove `unverified_merge` and tell the user in one line (id, "merge
    verified", one phrase, and the failures its NOTES names that exist without the merge).
-4. Otherwise stop the build (see "Stopping") and show the user its report. A merge with
-   conflicts stays in progress in the worktree: when the user says they resolved it, finish
-   it with `state.py update <todo> --continue -- <the conflicted files>` and remove
-   `unverified_merge`; when they want it given up, `state.py update <todo> --abort` and
-   remove it. A clean merge is committed already: when the user accepts it as it is, commit
-   the files its FILES line names if they want those changes kept, remove
-   `unverified_merge` and go on; when they undid it themselves, remove `unverified_merge`,
-   and the next `update` merges again. Otherwise the next run verifies the merge again (see
-   "Entering a todo").
+4. Otherwise stop the build (see "Stopping"), show the user its report and ask (see "Asking
+   the user"). `Verify again` runs 2 again, with the same id; `Stop` leaves the merge to the
+   next run, which verifies it again (see "Entering a todo").
+   - A merge with conflicts stays in progress in the worktree. Options: `Resolved`, once the
+     user has resolved it: finish it with `state.py update <todo> --continue -- <the
+     conflicted files>` and remove `unverified_merge`; `Abort`, which gives it up:
+     `state.py update <todo> --abort` and remove `unverified_merge`; `Verify again`;
+     `Stop`.
+   - A clean merge is committed already. Options: `Accept it`, as it is: remove
+     `unverified_merge` and go on, and when the FILES line names files, ask whether to keep
+     those changes, and commit them if so; `Verify again`; `Stop`. When the user undid the
+     merge themselves, remove `unverified_merge`, and the next `update` merges again.
 
 ### Landing a plan
 
@@ -765,8 +789,9 @@ work. Its line in the roadmap is the todo whose plans share a file with the buil
    conversation landed the plan and stopped before 5; `state.py get <todo> landed` names
    the merge), go on with 5. Otherwise the plan's final review starts: unless the line is
    `[r]` already, `roadmap.py mark <the plan> r --base <base>`. Exit status 1 means
-   something is in the way, such as a main checkout that is not on the base: stop and tell
-   the user what it said; running /roadmap:auto-build again lands the plan.
+   something is in the way, such as a main checkout that is not on the base: stop (see
+   "Stopping") and tell the user what it said; running /roadmap:auto-build again lands the
+   plan.
 2. `state.py update <todo>`; when it found conflicts, or printed `merged` without
    `planning files only`, verify the merge (see "Verifying a merge"); for a refusal because
    of uncommitted changes or a merge in progress, see "Branches and worktrees". The commit
@@ -797,7 +822,9 @@ work. Its line in the roadmap is the todo whose plans share a file with the buil
    plans to build. With nothing to change it prints only `unchanged <label> [<mark>]` and
    commits nothing. The plan and its spec stay where they are, so the line, as long as it is
    in the TODOs section, still matches the build (see "Sessions and claims"), also after a
-   /clear before 6.
+   /clear before 6. Then tell the user in one line, starting with `✓`, that the plan landed:
+   the line's label, the plan's file name, the merge commit (`state.py get <todo> landed`),
+   and the todo's mark now, or that it is done and moved to the done roadmap.
    - Exit status 1: stop (see "Stopping") and tell the user what it said; running
      /roadmap:auto-build again finishes the plan, since its steps have landed.
 6. Read the line again in `roadmap.py todos`: the todo with the label `finish` printed. If it
@@ -903,16 +930,82 @@ reviewed; `land_approved`, the user's word to land the plan as it is, goes the s
    and why, every fix in `land_fixes`, one line each (id, automatic or asked for, one
    phrase, and the findings it did not fix and why, from its `notes`), the command `git
    show <commits>` with the `commit` of each fix in `land_fixes`, and the todo's worktree,
-   where the work is to be run and looked at. Then end your turn. When the user replies:
-   - "Land it": set the state's `land_approved` to `true` (`state.py edit <todo>`) and land
-     the plan. While it is set, step 1 skips the review, also when `land` sends you back to
-     "Landing a plan" step 2 and after a /clear; once an `update` that changes the branch
-     with more than planning files or a sync that adds or reopens a step of the current
-     plan has removed it, the review runs again.
-   - Change requests: spawn `task-builder` for a fix as in 3, with as review feedback the
-     user's words followed by the findings they name. Record it and go on as in 3, but
-     append its entry without `"auto"`.
-   - Questions: answer them. The plan stays unlanded until the user says to land it.
+   where the work is to be run and looked at. Then ask (see "Asking the user") with the
+   options `Land it`; `Fix findings`, which hands the findings that are not set aside to a
+   fix; and `Stop`, which ends the run with the plan unlanded and its line `[r]`. When the
+   user answers:
+   - `Land it`, or "land it" in their words: set the state's `land_approved` to `true`
+     (`state.py edit <todo>`) and land the plan. While it is set, step 1 skips the review,
+     also when `land` sends you back to "Landing a plan" step 2 and after a /clear; once an
+     `update` that changes the branch with more than planning files or a sync that adds or
+     reopens a step of the current plan has removed it, the review runs again.
+   - `Fix findings`, or change requests: spawn `task-builder` for a fix as in 3, with as
+     review feedback the user's words, for `Fix findings` alone `Fix these findings of the
+     code review:`, followed by the findings they name, for `Fix findings` each one that is
+     not set aside. Record it and go on as in 3, but append its entry without `"auto"`.
+   - `Stop`: hand over (see "Handing over"); the next run asks again, from the
+     `land_review` it stored.
+   - Questions: answer them, then ask again. The plan stays unlanded until the user says to
+     land it.
+
+## Asking the user
+
+Ask every question of this skill with the `AskUserQuestion` tool: the user answers in a
+dialog, picking an option or typing an answer of their own. This skill is your instruction to
+use that tool here. The build asks when it stops (see "Stopping"), so no subagent or code
+review of this session runs while the dialog waits, and when a claim needs the user's word
+(see "Sessions and claims"). A turn that waits for the user ends with this dialog, never with
+a question in prose; the run's last turn ends with the handover (see "Handing over").
+
+- Show in your reply first what the place that asks says to show: the step's text, the
+  review, the report, the commands to look at the work. The dialog holds the decision. Each
+  question stands on its own all the same, since the dialog can hide what you wrote before
+  it: it names the todo by its label, the step or plan (id and title) and, in a sentence,
+  what happened.
+- `header` at most 12 characters, such as the step's id. The options are the ones the place
+  that asks names, each with a `description` that says what happens next. Where one is
+  clearly the better answer, put it first, its label ending in ` (Recommended)`; at a
+  checkpoint that needs a human, recommend none.
+- The dialog adds its own "Other" for a typed answer: offer no such option. A typed answer is
+  the user's reply at that place: one of its options in other words, a change request, or a
+  question, which you answer before you ask again.
+- When several things wait for the user at once, such as two blocked tasks, ask about each in
+  one call, one question each, at most four per call.
+
+If the tool is not available, show the same options as text, numbered, and end your turn: the
+user's reply is the answer.
+
+## Handing over
+
+End the run with a handover, the last lines of your final reply: when the build is finished,
+when the user answers `Stop`, and wherever this skill says to hand over. The user reads there
+that the run is over, how it ended and what to run next; a turn that waits for the user ends
+with the dialog instead (see "Asking the user"). Write it from `state.py show` and
+`roadmap.py todos --roadmap <roadmap>`, run again at that point. A command it names carries
+the roadmap argument the user gave, if any, before the numbers. It follows a horizontal rule
+(`---` on a line of its own, between empty lines): a status line, then three list items.
+
+- The status line, in bold up to its colon: `✓ /roadmap:auto-build finished:` when the run has
+  nothing left to build (the todos it claimed are released, and with none named no todo is
+  free), then what it did in a few words, such as `**✓ /roadmap:auto-build finished:** 58
+  done`; `✗ /roadmap:auto-build stopped:` otherwise, then what waits, such as `checkpoint
+  58-04 awaits your review` or `task 58-03 blocked`.
+- **Landed:** each plan that landed in this run: the line's label, the plan's file name, the
+  merge commit, and the todo's mark now, or `done` when it moved to the done roadmap; or
+  `nothing`.
+- **Next:** one command, in backticks, and what it does:
+  - stopped: `/roadmap:auto-build <labels>`, the labels of the todos this session holds,
+    which resumes where it stopped, with what the user has to do first, such as resolving a
+    conflict or committing their changes in the worktree (its path); for a roadmap without a
+    TODOs section or a todo with a `problem`, `/roadmap:fix-roadmap`; for a refused
+    `roadmap.py path`, what to correct, such as the path given;
+  - finished: the first that applies of `/roadmap:auto-build` when a todo is free (step 1),
+    `/roadmap:create-plan <n>` for the first `[s]` todo, `/roadmap:create-spec` when a
+    todo is open, and `/roadmap:create-spec <description>`, which adds a todo.
+- **Roadmap:** the todos of the TODOs section by mark, with their numbers, such as `59, 61
+  open · 58 specified · 57 planned · 60 in review`. With none open, specified or planned, say
+  plainly that nothing is left to spec, plan or build, and name the todos in review; with no
+  todo at all, that the roadmap is done; without a TODOs section, that it has none.
 
 ## Keep the coordinator lean
 

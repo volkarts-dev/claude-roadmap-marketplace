@@ -135,13 +135,20 @@ and its link.
 ## Handing over
 
 End every run with a handover, the last lines of your final reply, also a run that stops early
-or writes no spec: the user reads there what the run did, whether the work is done and what to
-run next. Write it from `roadmap.py todos --roadmap <roadmap>`, run again once the roadmap is
-updated. A command it names carries the roadmap argument the user gave, if any, before the
-number. Three list items:
+or writes no spec: the user reads there that the run is over, how it ended and what to run
+next. A reply without it waits for the user in the dialog ("Asking the user"). Write it from
+`roadmap.py todos --roadmap <roadmap>`, run again once the roadmap is updated. A command it
+names carries the roadmap argument the user gave, if any, before the number. It follows a
+horizontal rule (`---` on a line of its own, between empty lines): a status line, then three
+list items.
 
-- **Done:** each spec written, by path, and the todo's number and mark; or `Nothing changed`
-  and why: the reason it stopped, or the draft not approved, its file and link removed.
+- The status line, in bold up to its colon: `✓ /roadmap:create-spec finished:` when the run
+  did what it was asked or found nothing to do, then what it did in a few words, such as
+  `**✓ /roadmap:create-spec finished:** spec 58-csv-export.md written`; `✗
+  /roadmap:create-spec stopped:` when something kept it from that, then why, such as `draft
+  not approved`, `no todo 58` or `todo without a number`.
+- **Changed:** each spec written, by path, and the todo's number and mark; or `nothing`, and
+  for a draft not approved, that its file and link are removed.
 - **Next:** one command, in backticks, and what it does:
   - a spec written: `/roadmap:create-plan <n>`, which plans the todo's first spec without a
     plan, one spec per run;
@@ -155,4 +162,5 @@ number. Three list items:
 - **Roadmap:** the todos of the TODOs section by mark, with their numbers, such as `59, 61
   open · 58 specified · 57 planned · 60 in review`. With none open, specified or planned, say
   plainly that nothing is left to spec, plan or build, and name the todos in review, which
-  /roadmap:auto-build lands; with no todo at all, that the roadmap is done.
+  /roadmap:auto-build lands; with no todo at all, that the roadmap is done; without a TODOs
+  section, that it has none.

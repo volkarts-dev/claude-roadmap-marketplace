@@ -33,8 +33,8 @@ plan's final review is running, also when they have specs without a plan. A spec
 when a plan link (`plan`, or `plan ✓` for a finished plan) follows it before the next spec
 link: pick the todo's first spec that is not.
 If the named todo has none, or there is no such todo, say so and stop. Read the spec, and find
-the relevant code sections. Write no code while you plan. What the spec and the repository
-leave open and only the user can decide, ask ("Asking the user") before you show the tasks.
+the relevant code sections. Write no code while you plan. Settle with the user what the plan
+decides that only they can ("Questions") before you show the tasks.
 
 /roadmap:auto-build gives each task to a fresh `task-builder` subagent that knows only the
 repository and this plan, runs up to three at once where the plan allows, and stops at each
@@ -54,10 +54,36 @@ never with a question in prose; the run's last turn ends with the handover ("Han
 - `header` at most 12 characters. Two to four options, exclusive unless `multiSelect` is set
   for answers that combine; your recommended answer first, its label ending in
   ` (Recommended)`; each option's `description` says what follows from it.
-- The dialog adds its own "Other" for a typed answer: offer no such option.
+- The dialog adds its own "Other" for a typed answer: offer no such option. A question without
+  natural choices, such as a number or a name, offers your recommendation and one or two
+  plausible alternatives.
 
 If the tool is not available, ask the same questions as text, numbered, each with your
 recommended answer, worded so that "yes" accepts it, and wait for the answers.
+
+## Questions
+
+The build can't ask: a task-builder that meets an open decision guesses or reports blocked.
+A question costs the user a click, a guess they would not have made costs a build. So before
+you show the tasks, ask ("Asking the user") about every decision the plan makes that only the
+user can make and that the spec and the repository leave open.
+
+1. Start with one sentence on what the spec asks for and what the plan still has to decide.
+2. Ask in rounds: a round asks every open question whose prerequisites are settled; wait for
+   the answers, then ask the next round. Such as:
+   - a design decision the spec left to the plan where there is a real choice: a library, a
+     data format, where new code goes, what to reuse;
+   - what comes first where the spec doesn't say: the riskiest part, or what the user wants
+     to see working first;
+   - where the user wants to look at the work themselves: a checkpoint with a human check
+     stops the build until they approve it, one of automated checks doesn't;
+   - how to verify what the spec's test seams don't reach: a manual check, or a new seam;
+   - a success criterion or boundary the plan can't meet as written, or a spec the code
+     contradicts: say what you found and offer the ways on.
+3. Facts are yours to find: look up what the repository, its docs or its tools tell you
+   instead of asking. The slicing and sizing of the tasks ("Tasks") is yours too; where you
+   doubt it, ask in the review.
+4. When nothing is open, say so in one line and show the tasks.
 
 ## Tasks
 
@@ -121,14 +147,20 @@ waiting for another approval, and no turn ends with a plan file the roadmap does
 ## Handing over
 
 End every run with a handover, the last lines of your final reply, also a run that stops early
-or writes no plan: the user reads there what the run did, whether the work is done and what to
-run next. Write it from `roadmap.py todos --roadmap <roadmap>`, run again once the roadmap is
-updated. A command it names carries the roadmap argument the user gave, if any, before the
-number. Three list items:
+or writes no plan: the user reads there that the run is over, how it ended and what to run
+next. A reply without it waits for the user in the dialog ("Asking the user"). Write it from
+`roadmap.py todos --roadmap <roadmap>`, run again once the roadmap is updated. A command it
+names carries the roadmap argument the user gave, if any, before the number. It follows a
+horizontal rule (`---` on a line of its own, between empty lines): a status line, then three
+list items.
 
-- **Done:** the plan written, by path, with its spec and its number of tasks and checkpoints,
-  and the todo's number and mark; or `Nothing changed` and why: the reason it stopped, or the
-  plan not approved.
+- The status line, in bold up to its colon: `✓ /roadmap:create-plan finished:` when the run
+  did what it was asked or found nothing to do, then what it did in a few words, such as
+  `**✓ /roadmap:create-plan finished:** plan 58-csv-export-plan.md written`; `✗
+  /roadmap:create-plan stopped:` when something kept it from that, then why, such as `plan
+  not approved` or `no todo 58`.
+- **Changed:** the plan written, by path, with its spec and its number of tasks and
+  checkpoints, and the todo's number and mark; or `nothing`.
 - **Next:** one command, in backticks, and what it does:
   - the todo still has a spec without a plan: `/roadmap:create-plan <n>`, which plans it;
   - every spec of the todo has a plan: `/roadmap:auto-build <n>`, which builds it, an `[r]`
@@ -146,4 +178,5 @@ number. Three list items:
 - **Roadmap:** the todos of the TODOs section by mark, with their numbers, such as `59, 61
   open · 58 specified · 57 planned · 60 in review`. With none open, specified or planned, say
   plainly that nothing is left to spec, plan or build, and name the todos in review, which
-  /roadmap:auto-build lands; with no todo at all, that the roadmap is done.
+  /roadmap:auto-build lands; with no todo at all, that the roadmap is done; without a TODOs
+  section, that it has none.

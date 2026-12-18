@@ -61,9 +61,7 @@ list`, instead.
 4. Note whether `git status --porcelain -- <roadmap>`, run in the main checkout, lists the
    roadmap, then run `roadmap.py fix`. The user's command is the request: don't ask again. If
    it exits 1, show what it said and stop; it changed nothing.
-5. Report in a few lines:
-   - the commit it printed, and that `git revert <hash>` undoes it; after a restructure, that
-     a `git revert` of the restructure's commit, after this one, undoes the restructure too;
+5. Report in a few lines, before the handover ("Handing over"), which names the commits:
    - the todos moved to the done roadmap (`done`), the sub-headings of the TODOs section it
      removed (`removed heading`), roadmap 2.0's done roadmap moved or merged into the done
      roadmap (`moved`, `merged`), the files moved into the plans directory (`moved`) and
@@ -103,10 +101,46 @@ list`, instead.
    - Everything else stays where it is; say which headings that leaves empty. Each todo line
      keeps its old label, also one with a section letter (such as `F57`): `fix` numbers the
      open todos, and the done ones keep theirs in the done roadmap.
-2. Only an explicit yes approves it; without one, stop. Then write the roadmap as shown,
-   changing nothing else, and commit it at once, on its own, so that `git revert` can undo it
+2. Ask whether to restructure it with the `AskUserQuestion` tool, which shows the user a
+   dialog; this skill is your instruction to use that tool here. The question stands on its
+   own, since the dialog can hide the outline: it names the roadmap, says that it has no
+   `TODOs` section and that the restructure is committed on its own, before the fix. Options
+   `Restructure` and `Leave it`, each with a `description` of what follows; the dialog's
+   own "Other" takes changes to the outline, such as items to make ideas or not: show the
+   changed outline and ask again. Without the tool, ask as text, worded so that "yes"
+   accepts it, and wait for the answer. Only `Restructure` or a typed, explicit yes approves
+   it; on anything else, stop. Then write the roadmap as shown, changing nothing else, and
+   commit it at once, on its own, so that `git revert` can undo it
    apart from the fix: `python3 "${CLAUDE_SKILL_DIR}/../auto-build/state.py" commit --main
    --changed -m "roadmap: restructure" -- <roadmap>`. It commits the whole
    roadmap file, with any lines the user had not committed, and prints the commit's hash:
    tell the user. If it exits 1, show what it said and stop. Then run the dry run again
    ("Fixing" step 1).
+
+## Handing over
+
+End every run with a handover, the last lines of your final reply, also a run that stops early
+or changes nothing: the user reads there that the run is over, how it ended and what to run
+next. Write it from `roadmap.py todos --roadmap <roadmap>`, run again at the end. A command it
+names carries the roadmap argument the user gave, if any. It follows a horizontal rule (`---`
+on a line of its own, between empty lines): a status line, then three list items.
+
+- The status line, in bold up to its colon: `✓ /roadmap:fix-roadmap finished:` when the
+  roadmap is in shape (`fix` committed, or printed `nothing to fix`), then what it did in a
+  few words, such as `**✓ /roadmap:fix-roadmap finished:** 3 todos done, 12 renumbered`; `✗
+  /roadmap:fix-roadmap stopped:` when it is not, then why, such as `restructure not
+  approved` or what `roadmap.py` refused.
+- **Changed:** the commits, by hash, the restructure's first, and that `git revert` undoes
+  them, the last one first; or `nothing`.
+- **Next:** one command, in backticks, and what it does:
+  - `roadmap.py path` or `fix` refused: what to correct, such as the path given;
+  - the restructure not approved: `/roadmap:fix-roadmap`, once the roadmap has a `TODOs`
+    section;
+  - otherwise the first that applies of `/roadmap:auto-build` when a todo is `[p]`,
+    `/roadmap:create-plan <n>` for the first `[s]` todo, `/roadmap:create-spec` when a
+    todo is open, and `/roadmap:create-spec <description>`, which adds a todo.
+- **Roadmap:** the todos of the TODOs section by mark, with their numbers, such as `59, 61
+  open · 58 specified · 57 planned · 60 in review`. With none open, specified or planned, say
+  plainly that nothing is left to spec, plan or build, and name the todos in review, which
+  /roadmap:auto-build lands; with no todo at all, that the roadmap is done; without a TODOs
+  section, that it has none.

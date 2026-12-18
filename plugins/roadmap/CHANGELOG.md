@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.2.1 (2026-12-18)
+
+More questions in the dialog, and a clear end to every run.
+
+- `/roadmap:auto-build` asks with the `AskUserQuestion` dialog wherever it stops, once no
+  subagent runs: a checkpoint (`Approve`, `Fix findings`, `Verify it`, `Stop`), findings
+  before landing (`Land it`, `Fix findings`, `Stop`), new or changed steps from a sync
+  (`Confirm`, `Revise`), a blocked or failed task, a merge that wasn't verified, a todo held
+  by another session or a leftover branch, and `Retry` / `Stop` at every other stop. A
+  typed answer still works everywhere. `Fix findings` hands the findings that are not set
+  aside to a fix. A decision the user gives for a blocked task goes into the plan as a
+  `- Note:` line under the task's boxes before it runs again. `Stop` ends the run; the next
+  run asks again where it stopped.
+- `/roadmap:create-plan` asks before it shows the tasks ("Questions"): design decisions the
+  spec left open, what comes first, where the user wants to look at the work (a human
+  checkpoint), how to verify what no test seam reaches, and a spec the code contradicts.
+- `/roadmap:fix-roadmap` asks for the restructure in the dialog (`Restructure`, `Leave it`).
+- Every skill ends every run with a handover that starts, after a rule, with a bold status
+  line: `✓ /roadmap:<skill> finished: …` or `✗ /roadmap:<skill> stopped: …`. A reply
+  without it waits for the user. Its first item is **Changed** (was **Done**, which read
+  `Done: Nothing changed` on a run that stopped); `auto-build` lists the plans **Landed**
+  in the run instead. `auto-build` and `fix-roadmap` get the handover too, with **Next** and
+  **Roadmap** as in the other skills, and `auto-build` announces each landed plan in a
+  line that starts with `✓`.
+
 ## 2.2.0 (2026-12-17)
 
 Review rounds converge. Each automatic round was a fresh review of the whole work, built to
